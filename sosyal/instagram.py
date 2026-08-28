@@ -196,6 +196,15 @@ def jetonu_tazele(ayarlar: Ayarlar) -> Ayarlar:
 # ── Günlük kullanım ─────────────────────────────────────────
 
 
+def kim_bu(jeton: str) -> dict:
+    """Jetonun hangi hesaba ait olduğunu söyler. Kurulumda kimliği buradan alıyoruz."""
+    return _cagir(
+        "me",
+        {"fields": "user_id,username,account_type", "access_token": jeton},
+        yontem="GET",
+    )
+
+
 def hesabi_dogrula(ayarlar: Ayarlar) -> dict:
     """Jetonun çalıştığını ve hangi hesaba bağlı olduğunu söyler."""
     return _cagir(

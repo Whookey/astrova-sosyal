@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sosyal.ayar import env_yaz  # noqa: E402
 from sosyal.instagram import (  # noqa: E402
     InstagramHatasi,
+    kim_bu,
     koddan_jeton,
     uzun_omurlu_jeton,
     yetki_adresi,
@@ -69,19 +70,75 @@ def _koddan_ayikla(girdi: str) -> str:
     return girdi.split("#")[0]
 
 
+def _hazir_jetonla_baglan(jeton: str, uygulama_sifresi: str | None) -> int:
+    """Meta panelinden alınmış bir jetonla kurulumu bitirir.
+
+    Panel, hesabı bağlayınca jetonu doğrudan veriyor. O jeton elde varken
+    tarayıcı onayından geçmek gereksiz bir adım — ve yönlendirme adresini
+    panele yazma zorunluluğunu da ortadan kaldırıyor.
+
+    Panelin verdiği jetonun ömrü belli değil; kısa ömürlüyse uzatılıyor,
+    uzatılamıyorsa olduğu gibi kabul ediliyor. Yanlış tahmin etmektense
+    denemek doğru: uzun ömürlü bir jetonu uzatmaya çalışmak yalnızca hata
+    döndürüyor, kısa ömürlüsünü uzatmamak ise sistemi bir saat sonra
+    durduruyor.
+    """
+    kimlik = kim_bu(jeton)
+    print(f"Hesap : @{kimlik.get('username')} ({kimlik.get('account_type', '?')})")
+
+    if uygulama_sifresi:
+        try:
+            uzun = uzun_omurlu_jeton(jeton, uygulama_sifresi)
+            jeton = uzun["access_token"]
+            print(f"Jeton : {int(uzun.get('expires_in', 0)) // 86400} gün geçerli")
+        except InstagramHatasi as hata:
+            print(f"Jeton : uzatılamadı ({hata}) — panelden gelen hâliyle kullanılıyor")
+    else:
+        print("Jeton : uygulama sırrı verilmedi, panelden gelen hâliyle kullanılıyor")
+
+    yol = env_yaz(
+        {
+            "IG_KULLANICI_ID": str(kimlik["user_id"]),
+            "IG_JETON": jeton,
+            "IG_JETON_TARIHI": date.today().isoformat(),
+        }
+    )
+    print(f"Yazıldı : {yol}")
+    print()
+    print("Kontrol için:  calistir.bat --dogrula")
+    print("İlk paylaşım:  calistir.bat")
+    return 0
+
+
 def main() -> int:
     ayrıstırıcı = argparse.ArgumentParser(description="Instagram bağlantısını kur")
-    ayrıstırıcı.add_argument("--uygulama-id", required=True, help="Instagram uygulama kimliği")
-    ayrıstırıcı.add_argument(
-        "--uygulama-sifresi", required=True, help="Instagram uygulama gizli anahtarı"
-    )
+    ayrıstırıcı.add_argument("--uygulama-id", help="Instagram uygulama kimliği")
+    ayrıstırıcı.add_argument("--uygulama-sifresi", help="Instagram uygulama gizli anahtarı")
     ayrıstırıcı.add_argument(
         "--yonlendirme",
         default=VARSAYILAN_YONLENDIRME,
         help=f"Meta panelindeki yönlendirme adresi (varsayılan: {VARSAYILAN_YONLENDIRME})",
     )
     ayrıstırıcı.add_argument("--kod", help="Onay sonrası dönen code değeri ya da adresin tamamı")
+    ayrıstırıcı.add_argument(
+        "--hazir-jeton",
+        help="Meta panelindeki 'Generate access token' adımından alınan jeton. "
+        "Verilirse tarayıcı onayına hiç gidilmez.",
+    )
     secenekler = ayrıstırıcı.parse_args()
+
+    if secenekler.hazir_jeton:
+        try:
+            return _hazir_jetonla_baglan(secenekler.hazir_jeton, secenekler.uygulama_sifresi)
+        except (InstagramHatasi, KeyError) as hata:
+            print(f"\nJeton çalışmıyor: {hata}", file=sys.stderr)
+            return 1
+
+    if not secenekler.uygulama_id or not secenekler.uygulama_sifresi:
+        ayrıstırıcı.error(
+            "--uygulama-id ve --uygulama-sifresi gerekli "
+            "(ya da hazır bir jeton için --hazir-jeton)"
+        )
 
     adres = yetki_adresi(secenekler.uygulama_id, secenekler.yonlendirme)
 
