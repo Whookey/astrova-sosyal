@@ -56,47 +56,53 @@ Bu noktada sistem çalışır durumda: `calistir.bat --yayinlama` bugünün vide
 Bu, sistemdeki **tek insan işi** ve bir kez yapılıyor. Instagram'ın kendi
 kuralı: hiçbir program kişisel bir hesaba paylaşım yapamaz.
 
+Kullanılan yol **Instagram API with Instagram Login**. Facebook Sayfası
+gerekmiyor: yetkilendirme doğrudan Instagram hesabıyla yapılıyor.
+
 **a. Hesabı profesyonelleştir** (2 dakika, Instagram uygulamasında)
 
 Ayarlar → Hesap türü ve araçlar → Profesyonel hesaba geç → **Yaratıcı** ya da
-**İşletme**. Sonra aynı yerden bir **Facebook Sayfası'na bağla** (yoksa
-oluşturmayı kendisi öneriyor, boş bir sayfa yeterli).
+**İşletme**. Facebook Sayfası'na bağlaman gerekmiyor.
 
 **b. Meta uygulaması aç** (5 dakika, [developers.facebook.com](https://developers.facebook.com/apps))
 
 1. **Uygulama oluştur** → tür: **İşletme**
-2. Uygulamanın **Ayarlar → Temel** sayfasından **Uygulama Kimliği** ve
-   **Uygulama Gizli Anahtarı**'nı not al
-3. [Graph API Explorer](https://developers.facebook.com/tools/explorer)'ı aç
-4. Sağ üstten uygulamanı seç, **Kullanıcı Erişim Anahtarı** olarak şu izinleri
-   ekle:
-   - `instagram_basic`
-   - `instagram_content_publish`
-   - `pages_show_list`
-   - `pages_read_engagement`
-   - `business_management`
-5. **Erişim anahtarı oluştur** → açılan Facebook penceresinde **sayfayı işaretle**
-   (varsayılan olarak seçili gelmiyor) ve onayla → çıkan uzun metni kopyala
+2. Ürünler listesinden **Instagram**'ı ekle → **API setup with Instagram
+   login** (Instagram girişiyle API kurulumu)
+3. Aynı sayfada **Yönlendirme URI'leri** alanına şunu ekle — sondaki eğik
+   çizgi dahil, harfi harfine:
+   ```
+   https://astro-va.com/
+   ```
+4. Aynı sayfadaki **Instagram uygulama kimliği** ve **Instagram uygulama gizli
+   anahtarı**'nı not al
 
-> İzinleri listeye eklemek tek başına yetmiyor: jeton, eklendikleri anda değil
-> yeniden üretildiğinde o izinleri alıyor. İzinleri ekledikten sonra "Erişim
-> anahtarı oluştur"a tekrar basılmazsa `jeton.py` "Hiç Facebook Sayfası
-> bulunamadı" diyor — sayfa bağlı olsa bile. Bu durumda betik hangi iznin eksik
-> olduğunu yazıyor.
+> Bunlar Facebook uygulama kimliğiyle **aynı değil**. Facebook olanı
+> kullanırsan `jeton.py` "Invalid platform app" diyor.
 
-**c. Bağla** (10 saniye)
+Graph API Explorer'a hiç girilmiyor: gereken izinler
+(`instagram_business_basic`, `instagram_business_content_publish`) onay
+adresinin içinde zaten yazılı.
+
+**c. Bağla** (1 dakika)
 
 ```
-venv\Scripts\python jeton.py --uygulama-id UYGULAMA_KIMLIGI --uygulama-sifresi GIZLI_ANAHTAR --jeton KOPYALADIGIN_METIN
+venv\Scripts\python jeton.py --uygulama-id INSTAGRAM_UYGULAMA_KIMLIGI --uygulama-sifresi INSTAGRAM_GIZLI_ANAHTAR
 ```
 
-Betik jetonu kalıcıya çevirir, Instagram hesabını bulur ve `.env` dosyasına
-yazar. Doğrulamak için `calistir.bat --dogrula` — hesabın kullanıcı adını ve
-takipçi sayısını yazdırırsa bağlantı tamam.
+Betik bir onay adresi yazdırıyor. Adresi tarayıcıda aç, Instagram hesabınla
+izin ver; tarayıcı `https://astro-va.com/?code=AQB...` adresine dönüyor. Adres
+çubuğundaki adresin **tamamını** kopyalayıp betiğe yapıştır — kodu ayıklamayı
+kendisi yapıyor.
 
-> Graph API Explorer'dan alınan jeton bir saatte ölüyor. `jeton.py` onu
-> **Sayfa jetonuna** çeviriyor ve Sayfa jetonunun son kullanma tarihi yok —
-> yani bu adım gerçekten bir kez yapılıyor.
+Doğrulamak için `calistir.bat --dogrula`: hesabın kullanıcı adını ve takipçi
+sayısını yazdırırsa bağlantı tamam.
+
+> Instagram Login jetonu 60 gün geçerli ve yenilenebiliyor. Sistem her
+> çalıştığında jetonun yaşına bakıyor, yedi günden eskiyse yeniliyor ve `.env`
+> dosyasına geri yazıyor — yani bu adım pratikte bir kez yapılıyor. Sistemi
+> aylarca hiç çalıştırmazsan jeton ölür; o zaman aynı komut tekrar
+> çalıştırılıyor.
 
 ## Video Instagram'a nasıl gidiyor
 
@@ -134,7 +140,7 @@ sosyal/
   seslendirme.py  edge-tts ile sahne sahne seslendirme
   kurgu.py        kareler + ses → mp4 (ffmpeg)
   depo.py         Supabase'e yükleme, herkese açık adres
-  instagram.py    Graph API ile Reels yayını
+  instagram.py    Instagram API ile Reels yayını ve jeton yenileme
   gunluk.py       uçtan uca akış
 cikti/<tarih>/    reel.mp4, kapak.png, aciklama.txt, gonderi.json
 ```

@@ -67,6 +67,11 @@ class Ayarlar:
     seslendirme: str
     ses_hizi: str
     elevenlabs_anahtar: str
+    # Jetonun en son ne zaman alındığı ya da yenilendiği (YYYY-AA-GG).
+    # Instagram Login jetonu 60 gün yaşıyor ve yenilenmesi gerekiyor; bu tarih
+    # olmadan "yenilenmeli mi" sorusunun cevabı yok ve her çalıştırmada
+    # yenilemek Meta'nın "en az 24 saatlik olmalı" kuralına takılıyor.
+    instagram_jeton_tarihi: str
 
     @property
     def instagram_hazir(self) -> bool:
@@ -94,4 +99,33 @@ def ayarlari_oku() -> Ayarlar:
         # Reels'te biraz hızlı konuşma tutunmayı artırıyor; +%8 doğal kalıyor.
         ses_hizi=os.environ.get("SES_HIZI", "+8%"),
         elevenlabs_anahtar=os.environ.get("ELEVENLABS_API_KEY", "").strip(),
+        instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )
+
+
+def env_yaz(degerler: dict[str, str]) -> Path:
+    """`.env` dosyasındaki anahtarları günceller, yoksa ekler.
+
+    Hem kurulum (`jeton.py`) hem de günlük jeton yenilemesi buraya yazıyor:
+    yenilenen jeton kalıcı olmazsa altmışıncı gün sistem sessizce duruyor.
+    Var olan satırlar yerinde değiştiriliyor — dosyayı baştan yazmak
+    kullanıcının eklediği yorumları siler.
+    """
+    yol = KOK / ".env"
+    satirlar = yol.read_text(encoding="utf-8").splitlines() if yol.exists() else []
+    yazildi = set()
+
+    for i, satir in enumerate(satirlar):
+        for anahtar, deger in degerler.items():
+            if satir.startswith(f"{anahtar}="):
+                satirlar[i] = f"{anahtar}={deger}"
+                yazildi.add(anahtar)
+
+    for anahtar, deger in degerler.items():
+        if anahtar not in yazildi:
+            satirlar.append(f"{anahtar}={deger}")
+
+    yol.write_text("\n".join(satirlar) + "\n", encoding="utf-8")
+    # Aynı süreç içinde yeniden okunduğunda eski değeri görmesin.
+    os.environ.update(degerler)
+    return yol

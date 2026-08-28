@@ -24,7 +24,7 @@ from .ayar import CIKTI, Ayarlar, ayarlari_oku
 from .depo import DepoHatasi, sil, yukle
 from .gorsel import kapak, sahne_karesi
 from .icerik import Gonderi, gunun_gonderisi, gunun_verisi
-from .instagram import InstagramHatasi, reels_yayinla
+from .instagram import InstagramHatasi, jetonu_tazele, reels_yayinla
 from .kurgu import videoyu_kur
 from .seslendirme import sahneleri_seslendir
 
@@ -129,6 +129,10 @@ def uret(
         )
         sonuc["not"] = "depo_yapilandirilmamis"
         return sonuc
+
+    # Yayından hemen önce: jeton 60 günlük ve yenilenmesi gereken tek yer
+    # sistemin düzenli çalıştığı yer. Eşiğe gelmediyse ağa hiç gidilmiyor.
+    ayarlar = jetonu_tazele(ayarlar)
 
     ad = f"{gonderi.tarih}-{gonderi.format}.mp4"
     kapak_adi = f"{gonderi.tarih}-{gonderi.format}-kapak.png"

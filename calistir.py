@@ -23,7 +23,7 @@ for akis in (sys.stdout, sys.stderr):
 from sosyal.ayar import ayarlari_oku
 from sosyal.gunluk import uret
 from sosyal.icerik import URETICILER
-from sosyal.instagram import InstagramHatasi, hesabi_dogrula
+from sosyal.instagram import InstagramHatasi, hesabi_dogrula, jetonu_tazele
 
 
 def main() -> int:
@@ -43,6 +43,9 @@ def main() -> int:
         print(f"Supabase       : {'hazır' if ayarlar.depo_hazir else 'YOK'}")
         print(f"Instagram      : {'hazır' if ayarlar.instagram_hazir else 'YOK'}")
         if ayarlar.instagram_hazir:
+            # Kontrol komutu da yeniliyor: sistemi uzun süre çalıştırmayan biri
+            # için bu, jetonun ölmesini engelleyen ikinci fırsat.
+            ayarlar = jetonu_tazele(ayarlar)
             try:
                 hesap = hesabi_dogrula(ayarlar)
                 print(
@@ -50,6 +53,7 @@ def main() -> int:
                     f"({hesap.get('followers_count', '?')} takipçi, "
                     f"{hesap.get('media_count', '?')} gönderi)"
                 )
+                print(f"Jeton          : {ayarlar.instagram_jeton_tarihi or 'tarih yok'} tarihli")
             except InstagramHatasi as hata:
                 print(f"Hesap          : DOĞRULANAMADI — {hata}")
                 return 1
