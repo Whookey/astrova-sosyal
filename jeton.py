@@ -23,6 +23,7 @@ Sonuç doğrudan `.env` dosyasına yazılır.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import urllib.parse
 from datetime import date
@@ -52,6 +53,27 @@ for akis in (sys.stdout, sys.stderr):
 VARSAYILAN_YONLENDIRME = "https://astro-va.com/"
 
 
+def _sirri_dogrula(sir: str) -> None:
+    """Uygulama sırrı mı, hesap parolası mı.
+
+    İkisi de "şifre" diye anıldığı için karışması çok kolay ve karıştığında
+    Meta'nın verdiği hata ("Invalid authorization code") yanlış yeri
+    gösteriyor — insan kodu suçlayıp yenisini almaya çalışıyor. Uygulama sırrı
+    her zaman 32 karakterlik onaltılık bir dizi; bunu kontrol etmek bir satır.
+    """
+    if re.fullmatch(r"[0-9a-fA-F]{32}", sir.strip()):
+        return
+    raise SystemExit(
+        "--uygulama-sifresi bir Meta uygulama sırrı değil.\n\n"
+        "Beklenen: 32 karakterlik onaltılık dizi (örn. 0a1b2c3d…).\n"
+        f"Verilen : {len(sir.strip())} karakter.\n\n"
+        "Bu, Instagram hesabının parolası DEĞİL. Meta panelinde\n"
+        "Instagram → API setup with Instagram login sayfasında,\n"
+        "Instagram app ID'nin yanındaki \"Instagram app secret\" alanında —\n"
+        "\"Show\" düğmesiyle görünür oluyor."
+    )
+
+
 def _koddan_ayikla(girdi: str) -> str:
     """Yapıştırılan şey ham kod da olabilir, dönen adresin tamamı da.
 
@@ -60,6 +82,19 @@ def _koddan_ayikla(girdi: str) -> str:
     satır.
     """
     girdi = girdi.strip()
+
+    # Adres iki kez girilmis: "?code=https://astro-va.com/?code=AQ..." Bu,
+    # ornekteki yer tutucunun uzerine adresin tamaminin yapistirilmasiyla
+    # oluyor ve sonuc, kod diye gonderilen bir adres oluyor.
+    if girdi.count("?code=") > 1:
+        raise SystemExit(
+            "Adres iki kez girilmiş görünüyor:\n"
+            f"  {girdi[:90]}…\n\n"
+            "--kod yalnızca telefondan kopyaladığın adresin kendisini alır,\n"
+            "bir örneğin içine yerleştirilmiş hâlini değil:\n"
+            '  --kod "https://astro-va.com/?code=AQ..."'
+        )
+
     if girdi.startswith("http"):
         sorgu = urllib.parse.urlparse(girdi).query
         kodlar = urllib.parse.parse_qs(sorgu).get("code")
@@ -126,6 +161,9 @@ def main() -> int:
         "Verilirse tarayıcı onayına hiç gidilmez.",
     )
     secenekler = ayrıstırıcı.parse_args()
+
+    if secenekler.uygulama_sifresi:
+        _sirri_dogrula(secenekler.uygulama_sifresi)
 
     if secenekler.hazir_jeton:
         try:
