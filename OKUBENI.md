@@ -8,27 +8,42 @@ ve o sebep her formatta farklı.
 kur.bat                  tek seferlik kurulum (sanal ortam + günlük görev)
 calistir.bat             bugünün gönderisini üret ve paylaş
 calistir.bat --yayinlama üret, paylaşma (çıktıyı gör)
-calistir.bat --dogrula   anahtarlar çalışıyor mu, hangi hesaba bağlı
+calistir.bat --dogrula   anahtarlar çalışıyor mu, yayın izni var mı
+calistir.bat --kaydir 2  günün ikinci gönderisi (akşam görevi bunu kullanıyor)
 ```
 
 Kurulumdan sonra elle bir şey yapılmıyor: Windows Görev Zamanlayıcı her gün
-10:00'da çalıştırıyor.
+10:00 ve 20:30'da çalıştırıyor.
 
 ## Ne üretiyor
 
-Format her gün sırayla değişiyor; sıra siteden geliyor (`/api/social/today`),
-yani aynı gün kaç kez çalıştırılırsa çalıştırılsın aynı gönderi çıkıyor.
+Günde **iki** Reels: 10:00 ve 20:30. Format her seferinde değişiyor; sıra
+siteden geliyor (`/api/social/today`), akşamki gönderi o sıradan iki
+kaydırılmış formatı kullanıyor.
 
-| Format | Video ne diyor | Nereye gönderiyor |
+| Format | Hook | Nereye gönderiyor |
 |---|---|---|
-| `gunun_burclari` | Altı burcun günlük yorumu, hızlı geçen | `/horoscope` |
-| `burc_uyumu` | Günün burç çifti ve uyum puanı | `/iliski-raporu` |
-| `yukselen` | "Güneş burcun seni anlatmıyorsa sebebi bu" | `/yukselen-burc-hesaplama` |
-| `tek_burc` | Günün burcu, tek burca odaklı | ilgili burç sayfası |
-| `dogum_haritasi` | Haritada ne var, neden güneş burcundan fazlası | `/dogum-haritasi` |
+| `gunun_burclari` | "Bugün dört burcun günü tamamen değişiyor. Seninki var mı?" | `/horoscope` |
+| `burc_uyumu` | "X ve Y uyumlu mu? Herkesin verdiği cevap yanlış." | `/iliski-raporu` |
+| `yukselen` | "Güneş burcun sana hiç uymuyorsa, sorun sende değil." | `/yukselen-burc-hesaplama` |
+| `tek_burc` | "X burcuysan bugünü kaydet." | ilgili burç sayfası |
+| `dogum_haritasi` | "Güneş burcun, doğum haritanın sadece onda biri." | `/dogum-haritasi` |
 
-Dördü satın alma niyetine yakın sayfalara gönderiyor. `gunun_burclari` en çok
-kaydedilen format ve erişimi o taşıyor; diğerleri o erişimi paraya çeviriyor.
+Videolar 25-30 saniye. Kısa olması bilinçli: tamamlanma oranı Reels'in en ağır
+sinyali ve otuz saniyede biten bir video kırk beşte bitenden çok daha fazla
+kişiye gösteriliyor.
+
+**Video nasıl görünüyor**
+
+- Yazı sesin peşinden gidiyor: konuşulan kelime o anda altın rengiyle
+  vurgulanıyor. Reels izleyicilerinin çoğu sesi kapalı başlatıyor ve senkron
+  altyazı, sesi açmadan da videoyu takip edilebilir kılan tek şey.
+- Öbekler noktalamaya göre bölünüyor, üçer kelime sayarak değil — cümlenin
+  ortasından kesilen bir öbek yarım bir düşünce gibi duruyor ve okunmuyor.
+- Arkada yavaş dönen bir burç çemberi, sürüklenen bir ışık ve kayan yıldızlar
+  var. Kare hiçbir an tamamen durmuyor.
+- Her video yorum sorusuyla bitiyor ("Senin burcun ne?"). Yorum, beğeniden de
+  kaydetmeden de ağır bir sinyal ve astrolojide cevabı herkeste hazır.
 
 **Metnin tamamı siteden geliyor, burada yeniden yazılmıyor.** Sebebi: paylaşımı
 görüp siteye gelen kişi orada başka bir şey bulursa geri gelmiyor. Instagram'da
@@ -136,18 +151,25 @@ jeton.py          Instagram bağlantısını kuran yardımcı
 sosyal/
   ayar.py         yapılandırma, palet, ölçüler
   icerik.py       siteden gelen metni sahnelere böler
-  gorsel.py       sahne karelerini çizer (Pillow)
-  seslendirme.py  edge-tts ile sahne sahne seslendirme
-  kurgu.py        kareler + ses → mp4 (ffmpeg)
+  animasyon.py    kare kare animasyon: senkron altyazı, ışık, çember
+  seslendirme.py  ElevenLabs (kelime zamanlamalı) / edge-tts
+  kurgu.py        kareler + ses → mp4 (ffmpeg, boru üzerinden)
   depo.py         Supabase'e yükleme, herkese açık adres
   instagram.py    Instagram API ile Reels yayını ve jeton yenileme
   gunluk.py       uçtan uca akış
-cikti/<tarih>/    reel.mp4, kapak.png, aciklama.txt, gonderi.json
+cikti/<tarih>-<format>/  reel.mp4, kapak.png, aciklama.txt, gonderi.json
 ```
 
 ## Maliyet
 
-Sıfır. edge-tts ücretsiz, ffmpeg ücretsiz, Supabase depolama zaten var,
-Instagram API ücretsiz. `ELEVENLABS_API_KEY` girilirse seslendirme oraya
-kayar ve karakter başına ücretlenir — otuz saniyelik bir videoda kulakla
-duyulan fark, ödenen ücrete değmiyor.
+Seslendirme dışında sıfır: ffmpeg ücretsiz, Supabase depolama zaten var,
+Instagram API ücretsiz.
+
+Seslendirme ElevenLabs'ten geliyor ve karakter başına ücretleniyor. Bir video
+yaklaşık 400 karakter, günde iki video ~800 — ayda **24.000 karakter
+civarı**. Creator planının aylık hakkı bunun çok üstünde.
+
+`ELEVENLABS_API_KEY` silinirse sistem edge-tts'e düşüyor: ücretsiz, kelime
+zamanlamalarını da veriyor, yani altyazı senkronu bozulmuyor. Kaybedilen tek
+şey anlatımın kaydedilmiş insan gibi duyulması — ve bir Reels'te farkı ilk üç
+saniyede duyuluyor.

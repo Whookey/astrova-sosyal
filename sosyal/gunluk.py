@@ -22,20 +22,11 @@ from pathlib import Path
 
 from .ayar import CIKTI, Ayarlar, ayarlari_oku
 from .depo import DepoHatasi, sil, yukle
-from .gorsel import kapak, sahne_karesi
+from .animasyon import Sahneleyici, kapak_karesi
 from .icerik import Gonderi, gunun_gonderisi, gunun_verisi
 from .instagram import InstagramHatasi, jetonu_tazele, reels_yayinla
 from .kurgu import videoyu_kur
 from .seslendirme import sahneleri_seslendir
-
-KAPAK_BASLIGI = {
-    "gunun_burclari": ("BUGÜN\n12 BURÇ", "günün yorumları"),
-    "burc_uyumu": ("BURÇ\nUYUMU", "gerçekte ne oluyor?"),
-    "yukselen": ("YÜKSELEN\nBURÇ", "güneş burcun seni anlatmıyorsa"),
-    "tek_burc": ("GÜNÜN\nBURCU", "bugün senin için"),
-    "dogum_haritasi": ("DOĞUM\nHARİTASI", "10 gezegen, 1 tanesi güneş burcun"),
-}
-
 
 def _yaz(yol: Path, metin: str) -> None:
     yol.parent.mkdir(parents=True, exist_ok=True)
@@ -52,14 +43,16 @@ def uret(
     format_zorla: str | None = None,
     yayinla: bool = True,
     ayarlar: Ayarlar | None = None,
+    kaydir: int = 0,
 ) -> dict:
     ayarlar = ayarlar or ayarlari_oku()
 
     veri = gunun_verisi(ayarlar, gun)
-    gonderi = gunun_gonderisi(veri, format_zorla)
+    gonderi = gunun_gonderisi(veri, format_zorla, kaydir)
 
-    klasor = CIKTI / gonderi.tarih
-    # Aynı gün tekrar çalıştırıldığında eski yarım dosyalar karışmasın.
+    # Klasör adında format da var: günde iki paylaşım yapılırken ikincisi
+    # birincinin dosyalarını siliyordu.
+    klasor = CIKTI / f"{gonderi.tarih}-{gonderi.format}"
     if klasor.exists():
         shutil.rmtree(klasor)
     calisma = klasor / "calisma"
@@ -67,20 +60,26 @@ def uret(
 
     print(f"· Format: {gonderi.format} · {len(gonderi.sahneler)} sahne")
 
-    kareler = [
-        sahne_karesi(sahne, sira, len(gonderi.sahneler), calisma / f"kare-{sira:02d}.png")
-        for sira, sahne in enumerate(gonderi.sahneler)
-    ]
-    baslik, alt = KAPAK_BASLIGI.get(gonderi.format, ("ASTROVA", "astro-va.com"))
-    kapak_yolu = kapak(baslik, alt, klasor / "kapak.png")
-    print(f"· {len(kareler)} kare çizildi")
-
+    # Ses önce: animasyondaki altyazı kelime kelime sese kilitleniyor, yani
+    # kareler seslendirme yapılmadan çizilemiyor.
     sesler = sahneleri_seslendir(gonderi.sahneler, ayarlar, calisma)
-    toplam = sum(sure for _, sure in sesler)
-    print(f"· Seslendirme tamam — {toplam:.1f} sn")
+    toplam = sum(ses.sure for ses in sesler)
+    kelime = sum(len(ses.kelimeler) for ses in sesler)
+    print(f"· Seslendirme tamam — {toplam:.1f} sn, {kelime} kelime zamanlandı")
 
-    video = videoyu_kur(kareler, sesler, calisma, klasor / "reel.mp4")
-    print(f"· Video hazır — {video.stat().st_size / 1_000_000:.1f} MB")
+    sahneleyici = Sahneleyici(gonderi.sahneler, sesler)
+
+    # Kapak videonun kendi karesinden alınıyor. Ayrı tasarlanan bir kapak,
+    # akışta görünen kare ile videonun ilk saniyesini birbirinden ayırıyor ve
+    # tıklayan kişi beklediğinden başka bir şey görüyordu.
+    kapak_yolu = klasor / "kapak.png"
+    kapak_karesi(sahneleyici).save(kapak_yolu, "PNG")
+
+    video = videoyu_kur(sahneleyici, sesler, calisma, klasor / "reel.mp4")
+    print(
+        f"· Video hazır — {sahneleyici.toplam:.1f} sn, "
+        f"{video.stat().st_size / 1_000_000:.1f} MB"
+    )
 
     aciklama = _tam_aciklama(gonderi)
     _yaz(klasor / "aciklama.txt", aciklama)
@@ -91,7 +90,7 @@ def uret(
                 "format": gonderi.format,
                 "tarih": gonderi.tarih,
                 "hedef": gonderi.hedef,
-                "sure_sn": round(toplam, 1),
+                "sure_sn": round(sahneleyici.toplam, 1),
                 "aciklama": aciklama,
                 "sahneler": [asdict(sahne) for sahne in gonderi.sahneler],
                 "uretim": datetime.now().isoformat(timespec="seconds"),
@@ -106,7 +105,7 @@ def uret(
         "tarih": gonderi.tarih,
         "video": str(video),
         "kapak": str(kapak_yolu),
-        "sure_sn": round(toplam, 1),
+        "sure_sn": round(sahneleyici.toplam, 1),
         "yayinlandi": False,
     }
 

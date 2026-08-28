@@ -39,6 +39,12 @@ def main() -> int:
     )
     ayrıstırıcı.add_argument("--yayinlama", action="store_true", help="Yalnızca üret, paylaşma")
     ayrıstırıcı.add_argument("--dogrula", action="store_true", help="Kurulumu kontrol et")
+    ayrıstırıcı.add_argument(
+        "--kaydir",
+        type=int,
+        default=0,
+        help="Günün formatını sırada bu kadar ileri kaydır (günün ikinci paylaşımı için)",
+    )
     secenekler = ayrıstırıcı.parse_args()
 
     ayarlar = ayarlari_oku()
@@ -85,6 +91,7 @@ def main() -> int:
             format_zorla=secenekler.format,
             yayinla=not secenekler.yayinlama,
             ayarlar=ayarlar,
+            kaydir=secenekler.kaydir,
         )
     except Exception as hata:  # noqa: BLE001 — tek giriş noktası, hata görünür olmalı
         print(f"HATA: {hata}", file=sys.stderr)

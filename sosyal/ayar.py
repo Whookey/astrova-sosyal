@@ -67,6 +67,7 @@ class Ayarlar:
     seslendirme: str
     ses_hizi: str
     elevenlabs_anahtar: str
+    elevenlabs_ses: str
     # Jetonun en son ne zaman alındığı ya da yenilendiği (YYYY-AA-GG).
     # Instagram Login jetonu 60 gün yaşıyor ve yenilenmesi gerekiyor; bu tarih
     # olmadan "yenilenmeli mi" sorusunun cevabı yok ve her çalıştırmada
@@ -99,6 +100,9 @@ def ayarlari_oku() -> Ayarlar:
         # Reels'te biraz hızlı konuşma tutunmayı artırıyor; +%8 doğal kalıyor.
         ses_hizi=os.environ.get("SES_HIZI", "+8%"),
         elevenlabs_anahtar=os.environ.get("ELEVENLABS_API_KEY", "").strip(),
+        # Jessica: parlak ve sicak bir kadin sesi. Reels'te duz okuyan bir
+        # anlatim dinlenmiyor; ELEVENLABS_SES ile degistirilebilir.
+        elevenlabs_ses=os.environ.get("ELEVENLABS_SES", "cgSgspJ2msm6clMCkdW9").strip(),
         instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )
 
