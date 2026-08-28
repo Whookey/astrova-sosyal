@@ -1,0 +1,1 @@
+"""Astrova'nın Instagram üretimi."""

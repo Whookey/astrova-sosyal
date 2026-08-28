@@ -1,0 +1,77 @@
+"""Sistemin tek giriş noktası.
+
+    python calistir.py                 bugünün gönderisini üret ve yayınla
+    python calistir.py --yayinlama     üret, yayınlama (klasöre yaz)
+    python calistir.py --format yukselen
+    python calistir.py --gun 2026-09-01
+    python calistir.py --dogrula       anahtarlar çalışıyor mu, hesap hangisi
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+# Windows konsolu varsayılan olarak cp1254 kullanıyor ve Türkçe çıktı
+# okunamaz hâle geliyor. Kodlama burada zorlanıyor ki hata mesajları da
+# okunabilsin — bir sistemin en çok okunan çıktısı hata mesajıdır.
+for akis in (sys.stdout, sys.stderr):
+    try:
+        akis.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+from sosyal.ayar import ayarlari_oku
+from sosyal.gunluk import uret
+from sosyal.icerik import URETICILER
+from sosyal.instagram import InstagramHatasi, hesabi_dogrula
+
+
+def main() -> int:
+    ayrıstırıcı = argparse.ArgumentParser(description="Astrova Instagram üretimi")
+    ayrıstırıcı.add_argument("--gun", help="YYYY-AA-GG; verilmezse bugün")
+    ayrıstırıcı.add_argument(
+        "--format", choices=sorted(URETICILER), help="Günün sırasını ezip belirli bir format üret"
+    )
+    ayrıstırıcı.add_argument("--yayinlama", action="store_true", help="Yalnızca üret, paylaşma")
+    ayrıstırıcı.add_argument("--dogrula", action="store_true", help="Kurulumu kontrol et")
+    secenekler = ayrıstırıcı.parse_args()
+
+    ayarlar = ayarlari_oku()
+
+    if secenekler.dogrula:
+        print(f"Site           : {ayarlar.site}")
+        print(f"Supabase       : {'hazır' if ayarlar.depo_hazir else 'YOK'}")
+        print(f"Instagram      : {'hazır' if ayarlar.instagram_hazir else 'YOK'}")
+        if ayarlar.instagram_hazir:
+            try:
+                hesap = hesabi_dogrula(ayarlar)
+                print(
+                    f"Hesap          : @{hesap.get('username')} "
+                    f"({hesap.get('followers_count', '?')} takipçi, "
+                    f"{hesap.get('media_count', '?')} gönderi)"
+                )
+            except InstagramHatasi as hata:
+                print(f"Hesap          : DOĞRULANAMADI — {hata}")
+                return 1
+        return 0
+
+    try:
+        sonuc = uret(
+            gun=secenekler.gun,
+            format_zorla=secenekler.format,
+            yayinla=not secenekler.yayinlama,
+            ayarlar=ayarlar,
+        )
+    except Exception as hata:  # noqa: BLE001 — tek giriş noktası, hata görünür olmalı
+        print(f"HATA: {hata}", file=sys.stderr)
+        return 1
+
+    print()
+    print(f"Video   : {sonuc['video']}")
+    print(f"Süre    : {sonuc['sure_sn']} sn")
+    print(f"Yayın   : {'evet' if sonuc['yayinlandi'] else 'hayır'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

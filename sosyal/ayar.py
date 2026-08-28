@@ -1,0 +1,97 @@
+"""Yapılandırma ve yollar.
+
+Tek yerde toplanmasının sebebi, sistemin iki farklı olgunlukta çalışabilmesi:
+Instagram anahtarları yokken de her gün gönderiyi üretip `cikti/` altına
+yazıyor, anahtarlar girildiği anda aynı üretim doğrudan yayına gidiyor. Hangi
+modda olduğu tek bir yerden okunuyor ki "neden paylaşmadı" sorusunun cevabı
+kodun içinde aranmasın.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+KOK = Path(__file__).resolve().parent.parent
+CIKTI = KOK / "cikti"
+FONTLAR = KOK / "varliklar" / "fontlar"
+
+# Sitenin kendi paleti (app/globals.css). Paylaşım siteye benzemezse tıklayan
+# kişi başka bir yere geldiğini sanıyor; marka tanınırlığı da böyle birikiyor.
+ARKA = (7, 8, 22)
+ARKA_ACIK = (17, 20, 42)
+METIN = (245, 242, 255)
+METIN_SOLUK = (174, 168, 200)
+MOR = (132, 101, 255)
+MOR_ACIK = (171, 146, 255)
+ALTIN = (241, 201, 110)
+
+# Instagram Reels: 1080x1920, en fazla 90 sn. Bizim videolar 25-40 sn —
+# tamamlanma oranı Reels'te en ağır sinyal ve kısa video onu kolay tutturuyor.
+GENISLIK = 1080
+YUKSEKLIK = 1920
+KARE_HIZI = 30
+
+# Kareler videodan %10 büyük çiziliyor. Sebebi kurgudaki yavaş kamera
+# gezinmesi: sabit bir görüntüde kayıp giden Reels izleyicisi, hafifçe hareket
+# eden aynı görüntüde kalıyor. Hareket kırpma ile yapılıyor ve kırpılacak pay
+# olmadan görüntüyü büyütmek gerekirdi — büyütülen yazı da bulanıklaşırdı.
+CIZIM_GENISLIK = int(GENISLIK * 1.1)
+CIZIM_YUKSEKLIK = int(YUKSEKLIK * 1.1)
+
+
+def _env_dosyasi_yukle() -> None:
+    """`.env` dosyasını process ortamına alır. Dış bağımlılık istemiyor."""
+    yol = KOK / ".env"
+    if not yol.exists():
+        return
+    for satir in yol.read_text(encoding="utf-8").splitlines():
+        satir = satir.strip()
+        if not satir or satir.startswith("#") or "=" not in satir:
+            continue
+        anahtar, _, deger = satir.partition("=")
+        os.environ.setdefault(anahtar.strip(), deger.strip())
+
+
+_env_dosyasi_yukle()
+
+
+@dataclass(frozen=True)
+class Ayarlar:
+    site: str
+    instagram_kullanici_id: str
+    instagram_jeton: str
+    supabase_url: str
+    supabase_anahtar: str
+    supabase_kova: str
+    seslendirme: str
+    ses_hizi: str
+    elevenlabs_anahtar: str
+
+    @property
+    def instagram_hazir(self) -> bool:
+        """Yayın yapılabilir mi. İkisi de olmadan Graph API'ye gidilemez."""
+        return bool(self.instagram_kullanici_id and self.instagram_jeton)
+
+    @property
+    def depo_hazir(self) -> bool:
+        """Instagram videoyu bir URL'den çekiyor; onu yayımlayacak yer var mı."""
+        return bool(self.supabase_url and self.supabase_anahtar)
+
+
+def ayarlari_oku() -> Ayarlar:
+    return Ayarlar(
+        site=os.environ.get("ASTROVA_SITE", "https://astro-va.com").rstrip("/"),
+        instagram_kullanici_id=os.environ.get("IG_KULLANICI_ID", "").strip(),
+        instagram_jeton=os.environ.get("IG_JETON", "").strip(),
+        supabase_url=os.environ.get("SUPABASE_URL", "").strip().rstrip("/"),
+        supabase_anahtar=os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
+        supabase_kova=os.environ.get("SUPABASE_KOVA", "sosyal").strip(),
+        # tr-TR-EmelNeural: edge-tts'in Türkçe kadın sesi, ücretsiz ve kredi
+        # harcamıyor. ElevenLabs karakter başına ücretli ve günde bir video
+        # için farkı ödemeye değmiyor; anahtar girilirse yine de kullanılır.
+        seslendirme=os.environ.get("SES", "tr-TR-EmelNeural"),
+        # Reels'te biraz hızlı konuşma tutunmayı artırıyor; +%8 doğal kalıyor.
+        ses_hizi=os.environ.get("SES_HIZI", "+8%"),
+        elevenlabs_anahtar=os.environ.get("ELEVENLABS_API_KEY", "").strip(),
+    )

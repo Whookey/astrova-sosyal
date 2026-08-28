@@ -1,0 +1,5 @@
+venv/
+cikti/
+.env
+__pycache__/
+*.pyc
