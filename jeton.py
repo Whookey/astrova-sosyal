@@ -173,11 +173,23 @@ def main() -> int:
 
     kod = _koddan_ayikla(kod)
 
+    # Yonlendirme adresinin iki bicimi de deneniyor: sondaki egik cizgi Meta
+    # tarafinda kimi yerde korunuyor kimi yerde duruluyor ve fark tek basina
+    # bu hatayi verdirmeye yetiyor. Basarisiz bir degisim kodu harcamiyor, o
+    # yuzden ikinci deneme bedava; kod gercekten harcanmissa Meta'nin mesaji
+    # da degisiyor ve dogru olani soyluyor.
+    ilk = secenekler.yonlendirme
+    ikinci = ilk.rstrip("/") if ilk.endswith("/") else ilk + "/"
+
     try:
         print("2/3  Kod jetona çevriliyor…")
-        kisa = koddan_jeton(
-            kod, secenekler.uygulama_id, secenekler.uygulama_sifresi, secenekler.yonlendirme
-        )
+        try:
+            kisa = koddan_jeton(kod, secenekler.uygulama_id, secenekler.uygulama_sifresi, ilk)
+        except InstagramHatasi as hata:
+            if "verification code" not in str(hata) and "redirect_uri" not in str(hata):
+                raise
+            print(f"     {ilk} olmadı, {ikinci} deneniyor…")
+            kisa = koddan_jeton(kod, secenekler.uygulama_id, secenekler.uygulama_sifresi, ikinci)
 
         print("3/3  Jeton uzun ömürlüye çevriliyor…")
         uzun = uzun_omurlu_jeton(kisa["access_token"], secenekler.uygulama_sifresi)
@@ -190,17 +202,21 @@ def main() -> int:
         # basina yazmak insani var olmayan bir sorunu aramaya yolluyor.
         if "verification code" in str(hata) or "redirect_uri" in str(hata):
             print(
-                f"\nGönderilen yönlendirme adresi:\n  {secenekler.yonlendirme}\n\n"
-                "İki ihtimal var:\n\n"
-                "1. Panelde kayıtlı adres bundan farklı. Meta panelinde\n"
-                "   Instagram → API setup with Instagram login → Business login\n"
-                "   settings → OAuth redirect URI değerini yukarıdakiyle harfi\n"
-                "   harfine karşılaştır. Sondaki eğik çizgi de sayılıyor:\n"
-                "   panelde eğik çizgisiz duruyorsa şunu ekle:\n"
-                "     --yonlendirme https://astro-va.com\n\n"
-                "2. Kod ölmüş. Tek kullanımlık ve kısa ömürlü — telefondan\n"
-                "   bilgisayara taşımak uzun sürdüyse yenisini almak gerekiyor.\n"
-                "   Adresi tekrar aç, çıkan kodu hemen yapıştır.",
+                f"\nYönlendirme adresinin iki biçimi de denendi:\n"
+                f"  {ilk}\n  {ikinci}\n"
+                f"Kod uzunluğu: {len(kod)} karakter\n\n"
+                "Geriye iki ihtimal kalıyor:\n\n"
+                "1. Gizli anahtar yanlış. Meta'nın iki ayrı sırrı var ve bu uçta\n"
+                "   yalnızca Instagram olanı çalışıyor:\n"
+                "     · Instagram app secret — Instagram → API setup with\n"
+                "       Instagram login sayfasında, app ID'nin yanında (\"Show\")\n"
+                "     · Facebook app secret — App settings → Basic\n"
+                "   İkincisini kullandıysan hata bu satırdır. Yetkilendirme\n"
+                "   adımı geçtiği için uygulama kimliği doğru demektir; yanlış\n"
+                "   olabilecek tek şey sır.\n\n"
+                "2. Kod ölmüş ya da ikinci kez kullanılmış. Kod tek kullanımlık;\n"
+                "   aynı kodla ikinci deneme her zaman başarısız. Adresi\n"
+                "   telefonda yeniden aç, yeni kodu al.",
                 file=sys.stderr,
             )
         elif "has been used" in str(hata) or "expired" in str(hata):
