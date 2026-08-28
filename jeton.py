@@ -154,6 +154,23 @@ def main() -> int:
         )
         kod = input("\nAdres (ya da yalnızca kod): ")
 
+        # Windows konsolu, satir icine yapistirilan metni 254 karakterde
+        # kesiyor ve kestigini soylemiyor. Instagram'in kodu bu sinirin
+        # hemen ustunde: adresle birlikte yapistirilan metnin kuyrugu
+        # dusuyor ve Meta eksik koda "verification code gecersiz" diyor --
+        # yani hata, adresin yanlis oldugunu ima eden bir mesaj oluyor.
+        if 250 <= len(kod.strip()) <= 258:
+            print(
+                "\nYapıştırılan metin 254 karakterde kesilmiş görünüyor —\n"
+                "Windows konsolunun sınırı bu ve kesildiğini söylemiyor.\n"
+                "Kodu komut satırından ver, o sınıra takılmıyor:\n\n"
+                '  venv\\Scripts\\python jeton.py --uygulama-id ... '
+                '--uygulama-sifresi ... --kod "ADRESIN_TAMAMI"\n\n'
+                "Tırnaklar önemli.",
+                file=sys.stderr,
+            )
+            return 1
+
     kod = _koddan_ayikla(kod)
 
     try:
