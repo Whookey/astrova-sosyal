@@ -166,17 +166,37 @@ def main() -> int:
         uzun = uzun_omurlu_jeton(kisa["access_token"], secenekler.uygulama_sifresi)
     except InstagramHatasi as hata:
         print(f"\n{hata}", file=sys.stderr)
-        if "redirect_uri" in str(hata) or "Invalid platform" in str(hata):
+
+        # Meta bu iki durumu tek mesajla anlatiyor: "verification code"
+        # dogrulanamadi dedigi zaman ya adres farkli ya da kod olmus. Ikisini
+        # ayirt edemedigimiz icin ikisi de yaziliyor -- yanlis olani tek
+        # basina yazmak insani var olmayan bir sorunu aramaya yolluyor.
+        if "verification code" in str(hata) or "redirect_uri" in str(hata):
             print(
-                "\nYönlendirme adresi Meta panelindekiyle birebir aynı olmalı —\n"
-                "sondaki eğik çizgi dahil. Panelde: Uygulama → Instagram →\n"
-                "API kurulumu → Yönlendirme URI'leri.",
+                f"\nGönderilen yönlendirme adresi:\n  {secenekler.yonlendirme}\n\n"
+                "İki ihtimal var:\n\n"
+                "1. Panelde kayıtlı adres bundan farklı. Meta panelinde\n"
+                "   Instagram → API setup with Instagram login → Business login\n"
+                "   settings → OAuth redirect URI değerini yukarıdakiyle harfi\n"
+                "   harfine karşılaştır. Sondaki eğik çizgi de sayılıyor:\n"
+                "   panelde eğik çizgisiz duruyorsa şunu ekle:\n"
+                "     --yonlendirme https://astro-va.com\n\n"
+                "2. Kod ölmüş. Tek kullanımlık ve kısa ömürlü — telefondan\n"
+                "   bilgisayara taşımak uzun sürdüyse yenisini almak gerekiyor.\n"
+                "   Adresi tekrar aç, çıkan kodu hemen yapıştır.",
                 file=sys.stderr,
             )
-        if "has been used" in str(hata) or "expired" in str(hata):
+        elif "has been used" in str(hata) or "expired" in str(hata):
             print(
                 "\nKod tek kullanımlık ve dakikalar içinde ölüyor. Adresi\n"
                 "tarayıcıda yeniden açıp yeni bir kod al.",
+                file=sys.stderr,
+            )
+        elif "Invalid platform" in str(hata):
+            print(
+                "\nUygulama kimliği ya da gizli anahtar yanlış. Bunların\n"
+                "Instagram olanları gerekiyor (panelde Instagram app ID /\n"
+                "Instagram app secret), Facebook uygulamasınınkiler değil.",
                 file=sys.stderr,
             )
         return 1
