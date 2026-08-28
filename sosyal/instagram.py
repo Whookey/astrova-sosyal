@@ -217,6 +217,33 @@ def hesabi_dogrula(ayarlar: Ayarlar) -> dict:
     )
 
 
+def yayin_izni_var_mi(ayarlar: Ayarlar) -> tuple[bool, str]:
+    """Jeton gerçekten paylaşım yapabiliyor mu — bir şey paylaşmadan.
+
+    Meta panelinde iznin "eklenmiş" görünmesi ile jetonun o izni taşıması ayrı
+    şeyler ve arasındaki fark ancak ilk paylaşım denemesinde ortaya çıkıyor —
+    yani video üretildikten, seslendirildikten ve yüklendikten sonra.
+
+    `content_publishing_limit` bu sorunun ucuz cevabı: yalnızca
+    `instagram_business_content_publish` iznine sahip bir jetonla okunabiliyor,
+    hiçbir şey yayımlamıyor ve günlük kotanın ne kadarının kullanıldığını da
+    söylüyor.
+    """
+    try:
+        cevap = _cagir(
+            f"{ayarlar.instagram_kullanici_id}/content_publishing_limit",
+            {"fields": "config,quota_usage", "access_token": ayarlar.instagram_jeton},
+            yontem="GET",
+        )
+    except InstagramHatasi as hata:
+        return False, str(hata)
+
+    satirlar = cevap.get("data") or [{}]
+    kullanim = satirlar[0].get("quota_usage", "?")
+    kota = (satirlar[0].get("config") or {}).get("quota_total", "?")
+    return True, f"bugün {kullanim}/{kota} paylaşım kullanılmış"
+
+
 def reels_yayinla(
     video_url: str,
     aciklama: str,

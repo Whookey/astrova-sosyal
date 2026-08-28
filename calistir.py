@@ -23,7 +23,12 @@ for akis in (sys.stdout, sys.stderr):
 from sosyal.ayar import ayarlari_oku
 from sosyal.gunluk import uret
 from sosyal.icerik import URETICILER
-from sosyal.instagram import InstagramHatasi, hesabi_dogrula, jetonu_tazele
+from sosyal.instagram import (
+    InstagramHatasi,
+    hesabi_dogrula,
+    jetonu_tazele,
+    yayin_izni_var_mi,
+)
 
 
 def main() -> int:
@@ -54,6 +59,21 @@ def main() -> int:
                     f"{hesap.get('media_count', '?')} gönderi)"
                 )
                 print(f"Jeton          : {ayarlar.instagram_jeton_tarihi or 'tarih yok'} tarihli")
+
+                # Kimliği okuyabilmek paylaşabilmek demek değil: ikisi ayrı
+                # izin. Farkın ilk paylaşım denemesinde ortaya çıkması, video
+                # üretilip yüklendikten sonra öğrenmek demek olurdu.
+                izin, ayrinti = yayin_izni_var_mi(ayarlar)
+                if izin:
+                    print(f"Yayın izni     : var — {ayrinti}")
+                else:
+                    print(f"Yayın izni     : YOK — {ayrinti}")
+                    print(
+                        "                 Meta panelinde Permissions and features →\n"
+                        "                 instagram_business_content_publish eklenmeli,\n"
+                        "                 sonra jeton yeniden üretilmeli."
+                    )
+                    return 1
             except InstagramHatasi as hata:
                 print(f"Hesap          : DOĞRULANAMADI — {hata}")
                 return 1
