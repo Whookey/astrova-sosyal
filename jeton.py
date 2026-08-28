@@ -54,6 +54,58 @@ def _get(yol: str, alanlar: dict[str, str]) -> dict:
         raise SystemExit(f"Graph API {hata.code}: {mesaj}") from hata
 
 
+# Graph API Explorer'da seçilmesi gereken izinler. Biri eksik olduğunda Meta
+# hata döndürmüyor, boş liste döndürüyor — eksiği söylemek bu betiğe kalıyor.
+GEREKLI_IZINLER = (
+    "instagram_basic",
+    "instagram_content_publish",
+    "pages_show_list",
+    "pages_read_engagement",
+    "business_management",
+)
+
+
+def _tani(uzun: str) -> None:
+    """Sayfa bulunamadığında sebebini söyler.
+
+    "Hiç sayfa yok", iki bambaşka durumun aynı çıktısı: jeton sayfayı
+    göremiyor olabilir ya da hesabın gerçekten sayfası olmayabilir. İkisini
+    ayırmadan verilen tavsiye, doğru kurulmuş bir hesapta insanı Instagram
+    ayarlarında boşuna dolaştırıyor.
+    """
+    try:
+        kim = _get("me", {"fields": "name", "access_token": uzun}).get("name", "?")
+        izinler = _get("me/permissions", {"access_token": uzun}).get("data", [])
+    except SystemExit:
+        return
+
+    verilen = {satir["permission"] for satir in izinler if satir.get("status") == "granted"}
+    eksik = [izin for izin in GEREKLI_IZINLER if izin not in verilen]
+
+    print(f"\nJeton şu hesaba ait: {kim}", file=sys.stderr)
+    if eksik:
+        print(
+            "Jetonda eksik izinler: " + ", ".join(eksik) + "\n\n"
+            "Sebep bu. İzni listeye eklemek yetmiyor — jetonun o izinle\n"
+            "yeniden üretilmesi gerekiyor:\n"
+            "  1. Graph API Explorer'da izinleri ekle\n"
+            "  2. Tekrar 'Erişim anahtarı oluştur'a bas\n"
+            "  3. Açılan Facebook penceresinde SAYFAYI SEÇ — varsayılan olarak\n"
+            "     seçili gelmiyor — ve onayla\n"
+            "  4. Çıkan yeni jetonla bu komutu tekrar çalıştır",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "İzinler tam ama hiçbir Sayfa görünmüyor. Jeton üretilirken açılan\n"
+            "onay penceresinde sayfa işaretlenmemiş olabilir: Graph API\n"
+            "Explorer'da jetonu yeniden üret ve o pencerede sayfayı seç.\n"
+            "Sayfa gerçekten yoksa Instagram uygulamasında Ayarlar → Hesap türü\n"
+            "ve araçlar → Profesyonel hesaba geç adımından oluşturulabiliyor.",
+            file=sys.stderr,
+        )
+
+
 def _env_guncelle(degerler: dict[str, str]) -> Path:
     yol = KOK / ".env"
     satirlar = yol.read_text(encoding="utf-8").splitlines() if yol.exists() else []
@@ -96,13 +148,8 @@ def main() -> int:
     print("2/4  Facebook Sayfaları aranıyor…")
     sayfalar = _get("me/accounts", {"access_token": uzun}).get("data", [])
     if not sayfalar:
-        print(
-            "\nHiç Facebook Sayfası bulunamadı.\n"
-            "Instagram hesabının bir Facebook Sayfası'na bağlı olması şart —\n"
-            "Instagram uygulaması → Ayarlar → Hesap türü ve araçlar →\n"
-            "Profesyonel hesaba geç, sonra Sayfa'ya bağla.",
-            file=sys.stderr,
-        )
+        print("\nHiç Facebook Sayfası bulunamadı.", file=sys.stderr)
+        _tani(uzun)
         return 1
 
     print("3/4  Sayfaların Instagram hesapları okunuyor…")

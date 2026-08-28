@@ -75,7 +75,14 @@ oluşturmayı kendisi öneriyor, boş bir sayfa yeterli).
    - `pages_show_list`
    - `pages_read_engagement`
    - `business_management`
-5. **Erişim anahtarı oluştur** → çıkan uzun metni kopyala
+5. **Erişim anahtarı oluştur** → açılan Facebook penceresinde **sayfayı işaretle**
+   (varsayılan olarak seçili gelmiyor) ve onayla → çıkan uzun metni kopyala
+
+> İzinleri listeye eklemek tek başına yetmiyor: jeton, eklendikleri anda değil
+> yeniden üretildiğinde o izinleri alıyor. İzinleri ekledikten sonra "Erişim
+> anahtarı oluştur"a tekrar basılmazsa `jeton.py` "Hiç Facebook Sayfası
+> bulunamadı" diyor — sayfa bağlı olsa bile. Bu durumda betik hangi iznin eksik
+> olduğunu yazıyor.
 
 **c. Bağla** (10 saniye)
 
