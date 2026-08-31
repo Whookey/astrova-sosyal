@@ -334,6 +334,103 @@ def tts_hazirla(metin: str) -> str:
 # güvenilmez yapıyor ve astrolojide zaten güven satılıyor.
 TIK_TUZAKLARI = ("şok", "inanılmaz", "kimse bilmiyor", "bunu sakın", "asla yapma")
 
+# ── Sade dil ────────────────────────────────────────────────
+#
+# Videolar astroloji bilenlere değil, akışta karşısına çıkan herkese
+# anlatıyor. "Jüpiter etkisi genişleme ve iyimserlik getiriyor" cümlesi
+# doğru ama bir şey söylemiyor: dinleyen kişi ne yapması gerektiğini
+# anlamıyor ve anlamadığı için kaydırıyor.
+#
+# İki ayrı iş var ve karıştırılmamaları gerekiyor:
+#
+#   · `sadelestir` — güvenle değiştirilebilecek kalıpları değiştiriyor.
+#     Liste bilerek kısa: anlamı kaydıran bir değişiklik, ağır bir
+#     cümleden çok daha kötü.
+#   · `agirlik` — kalanı ölçüyor. Birden fazla aday cümle varsa en sade
+#     olan seçiliyor; hiçbiri sade değilse cümle yine de kullanılıyor,
+#     çünkü sahnesiz bir video en kötüsü.
+
+# Yerine konduğunda anlamı bozulmayan kalıplar.
+SADE_KARSILIK = (
+    ("etkisi altında", "etkisiyle"),
+    ("etkisi ", "etkisi "),
+    ("olumlu bir enerji", "iyi bir hava"),
+    ("olumsuz bir enerji", "zorlayıcı bir hava"),
+    ("iletişim alanında", "konuşurken"),
+    ("kariyer alanında", "iş hayatında"),
+    ("finansal konularda", "para konusunda"),
+    ("duygusal anlamda", "duygularında"),
+    ("sosyal çevrende", "arkadaş çevrende"),
+    ("ilişkisel", "ilişkilerdeki"),
+    ("bireysel", "kişisel"),
+    ("motivasyonun", "isteğin"),
+    ("potansiyelini", "gücünü"),
+    ("perspektif", "bakış açısı"),
+    ("konsantrasyon", "odaklanma"),
+    ("inisiyatif almak", "ilk adımı atmak"),
+    ("aksiyona geçmek", "harekete geçmek"),
+    ("transformasyon", "değişim"),
+    ("manifest etmek", "istediğini çekmek"),
+    ("retrograd hareketi", "geri gidişi"),
+)
+
+# Sade sayılmayan kelimeler. Yasak değiller — bazısı konunun kendisi
+# (Merkür, Venüs) ve onlarsız astroloji anlatılamıyor. Yalnızca bir
+# cümlenin ne kadar ağır olduğunu ölçüyorlar.
+AGIR_SOZCUKLER = (
+    "retrograd", "efemeris", "sinastri", "transit", "progresyon",
+    "kozmik", "frekans", "titreşim", "enerjisel", "arketip",
+    "manifest", "afirmasyon", "çakra", "aura",
+    "konjonksiyon", "kare açı", "trigon", "opozisyon", "sekstil",
+    "yörüngesel", "dekanat", "efemerid",
+)
+
+
+def _bas_harfi_buyut(metin: str) -> str:
+    """İlk harfi büyütür — Türkçe 'i' harfini de doğru çevirerek."""
+    if not metin:
+        return metin
+    ilk = metin[0]
+    buyuk = "İ" if ilk == "i" else ("I" if ilk == "ı" else ilk.upper())
+    return buyuk + metin[1:]
+
+
+def sadelestir(metin: str) -> str:
+    """Güvenle değiştirilebilecek ağır kalıpları sadeleştirir.
+
+    Değişim cümlenin başına denk geldiğinde büyük harf kayboluyordu
+    ("Kariyer alanında…" → "iş hayatında…"); cümle küçük harfle başlayınca
+    altyazıda gözle görülür şekilde bozuk duruyor.
+    """
+    cikti = metin
+    for agir, sade in SADE_KARSILIK:
+        if agir == sade:
+            continue
+        kucuk = kucult(cikti)
+        yer = kucuk.find(agir)
+        while yer != -1:
+            cikti = cikti[:yer] + sade + cikti[yer + len(agir):]
+            kucuk = kucult(cikti)
+            yer = kucuk.find(agir, yer + len(sade))
+
+    if metin[:1].isupper():
+        cikti = _bas_harfi_buyut(cikti)
+    return cikti
+
+
+def agirlik(metin: str) -> int:
+    """Cümlenin ne kadar ağır olduğunu ölçer. Küçük olan daha sade.
+
+    Üç şeye bakıyor: ağır kelime sayısı, cümle uzunluğu ve virgülle
+    uzayan kurulumlar. Üçü de aynı şeyin işareti — bir defada
+    anlaşılmayan cümle.
+    """
+    kucuk = kucult(metin)
+    puan = sum(6 for sozcuk in AGIR_SOZCUKLER if sozcuk in kucuk)
+    puan += max(0, len(metin) - 110) // 20
+    puan += max(0, metin.count(",") - 1) * 2
+    return puan
+
 # Bir cümle bundan uzunsa altyazıda üç öbeğe bölünüyor ve nefes alamıyor.
 EN_UZUN_CUMLE = 165
 

@@ -169,6 +169,110 @@ kontrol(
     == burc_simge.simge("virgo", 100, (0, 255, 255)).tobytes(),
 )
 
+# ── Görsel çeşitliliği ──────────────────────────────────────
+#
+# Yayınlanan ilk videoda altı sahnenin dördü aynı görseli çiziyordu: yirmi
+# saniye boyunca aynı burç sembolü, aynı çemberde. Ses değişiyor, ekran
+# değişmiyor ve izleyici için ortada tek bir kare var.
+
+from sosyal.icerik import EN_FAZLA_TEKRAR, Sahne, gorselleri_cesitle  # noqa: E402
+
+
+def _kur(gorseller, burclar=("sagittarius",), sayi=""):
+    return [
+        Sahne(konusma="Bir cümle.", gorsel=g, burclar=burclar, sayi=sayi)
+        for g in gorseller
+    ]
+
+
+for ad, gorseller, burclar in (
+    ("tek burç", ["tek", "enerji", "tek", "tek", "takimyildizi", "tek"], ("sagittarius",)),
+    ("uyum", ["ikili", "ikili", "sayi", "ikili", "takimyildizi", "ikili"], ("sagittarius", "scorpio")),
+    ("hepsi aynı", ["cark"] * 6, ("leo",)),
+):
+    sonuc = [x.gorsel for x in gorselleri_cesitle(_kur(gorseller, burclar, "63"))]
+
+    kontrol(
+        f"{ad}: arka arkaya aynı görsel yok",
+        all(a != b for a, b in zip(sonuc, sonuc[1:])),
+        " ".join(sonuc),
+    )
+    kontrol(
+        f"{ad}: hiçbir görsel {EN_FAZLA_TEKRAR}'den fazla değil",
+        all(sonuc.count(g) <= EN_FAZLA_TEKRAR for g in set(sonuc)),
+        " ".join(sonuc),
+    )
+    kontrol(
+        f"{ad}: en az üç farklı görsel",
+        len(set(sonuc)) >= 3,
+        " ".join(sonuc),
+    )
+
+# Kanca sahnesi kapak karesini belirliyor; değiştirilmemeli.
+ilk = _kur(["ikili", "ikili", "ikili"], ("leo", "aries"))
+kontrol("Kanca sahnesinin görseli korunuyor", gorselleri_cesitle(ilk)[0].gorsel == "ikili")
+
+# Veri olmayan bir kurulum atanmamalı: burçsuz sahneye "ikili" ya da sayısız
+# sahneye "sayi" atanırsa ekranda boş bir kurulum kalıyor.
+burcsuz = _kur(["cark"] * 5, ())
+for sahne in gorselleri_cesitle(burcsuz):
+    kontrol(
+        "Burçsuz sahneye burç isteyen görsel atanmıyor",
+        sahne.gorsel not in ("ikili", "tek", "element"),
+        sahne.gorsel,
+    )
+    kontrol("Sayısız sahneye sayı kurulumu atanmıyor", sahne.gorsel != "sayi", sahne.gorsel)
+
+# ── Sade dil ────────────────────────────────────────────────
+#
+# Videoyu astroloji bilen biri değil, akışta karşısına çıkan herkes izliyor.
+
+kontrol(
+    "Ağır kalıp sadeleşiyor",
+    # Türkçe küçültme: `.lower()` "İ" harfini birleşik noktayla çeviriyor ve
+    # arama tutmuyor. Bu tam olarak metin.kucult'un var olma sebebi.
+    "iş hayatında" in metin.kucult(metin.sadelestir("Kariyer alanında hareketlilik var.")),
+    metin.sadelestir("Kariyer alanında hareketlilik var."),
+)
+kontrol(
+    "Cümle başındaki büyük harf korunuyor",
+    metin.sadelestir("Kariyer alanında hareketlilik var.")[0].isupper(),
+    metin.sadelestir("Kariyer alanında hareketlilik var."),
+)
+kontrol(
+    "Sade cümle ağır cümleden düşük puan alıyor",
+    metin.agirlik("Bugün acele etme, sakin kal.")
+    < metin.agirlik("Merkür retrograd transit konjonksiyon etkisiyle kozmik frekans değişiyor."),
+)
+kontrol(
+    "Sadeleştirme anlamı olmayan bir metne dokunmuyor",
+    metin.sadelestir("Bugün sakin kal.") == "Bugün sakin kal.",
+)
+
+# ── Anlatım hızı ────────────────────────────────────────────
+#
+# Yayınlanan videoda ölçülen tempo dakikada ~142 kelimeydi. Türkçe kelimeler
+# uzun ve bu tempoda cümlenin sonu, başı anlaşılmadan geliyor.
+
+from sosyal.ayar import ayarlari_oku  # noqa: E402
+
+_ayar = ayarlari_oku()
+kontrol(
+    "edge-tts hızı hızlandırmıyor",
+    not _ayar.ses_hizi.startswith("+"),
+    _ayar.ses_hizi,
+)
+kontrol(
+    "ElevenLabs hızı 1.0'ın altında",
+    _ayar.elevenlabs_hiz < 1.0,
+    str(_ayar.elevenlabs_hiz),
+)
+kontrol(
+    "ElevenLabs hızı geçerli aralıkta",
+    0.7 <= _ayar.elevenlabs_hiz <= 1.2,
+    str(_ayar.elevenlabs_hiz),
+)
+
 # ── Sonuç ───────────────────────────────────────────────────
 
 print(f"\n{gecen} geçti, {len(kalan)} kaldı")

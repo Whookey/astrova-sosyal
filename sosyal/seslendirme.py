@@ -148,6 +148,10 @@ def _elevenlabs(metin: str, ayarlar: Ayarlar, hedef: Path) -> Seslendirme:
                 # Biraz abartılı bir anlatım: Reels'te düz okuma dinlenmiyor.
                 "style": 0.35,
                 "use_speaker_boost": True,
+                # Anlatım hızı. Varsayılan 1.0 ile ölçülen tempo dakikada
+                # ~142 kelimeydi; Türkçe kelimeler uzun ve o tempoda cümlenin
+                # sonu, başı anlaşılmadan geliyor. Hedef kitle her yaştan.
+                "speed": ayarlar.elevenlabs_hiz,
             },
         }
     ).encode("utf-8")

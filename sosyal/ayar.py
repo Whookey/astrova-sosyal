@@ -75,6 +75,20 @@ def _env_dosyasi_yukle() -> None:
 _env_dosyasi_yukle()
 
 
+def _ondalik(ham: str, yedek: float) -> float:
+    """Ortam degiskeninden ondalik okur; bozuksa yedege duser.
+
+    Ayarin bozuk yazilmasi (`0,92` gibi) uretimi tamamen durdurmamali:
+    gunun uc videosunun uretilmemesi, hizin biraz kaymasindan pahali.
+    """
+    try:
+        deger = float(ham.strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return yedek
+    # ElevenLabs araligi disina cikan deger istegi tumden reddettiriyor.
+    return min(1.2, max(0.7, deger))
+
+
 @dataclass(frozen=True)
 class Ayarlar:
     site: str
@@ -85,6 +99,7 @@ class Ayarlar:
     supabase_kova: str
     seslendirme: str
     ses_hizi: str
+    elevenlabs_hiz: float
     elevenlabs_anahtar: str
     elevenlabs_ses: str
     # Seslendirme metnine duraksama etiketi eklensin mi. Açık olması doğru
@@ -120,12 +135,28 @@ def ayarlari_oku() -> Ayarlar:
         # harcamıyor. ElevenLabs karakter başına ücretli ve günde bir video
         # için farkı ödemeye değmiyor; anahtar girilirse yine de kullanılır.
         seslendirme=os.environ.get("SES", "tr-TR-EmelNeural"),
-        # Reels'te biraz hızlı konuşma tutunmayı artırıyor; +%8 doğal kalıyor.
-        ses_hizi=os.environ.get("SES_HIZI", "+8%"),
+        # Anlatım hızı.
+        #
+        # Önceden +%8 idi ve "tutunmayı artırır" varsayımına dayanıyordu.
+        # Yayınlanan videolarda ölçülen hız dakikada ~142 kelime çıktı:
+        # Türkçe kelimeler uzun ve bu tempoda cümlenin sonu, başı
+        # anlaşılmadan geliyor. Hedef kitle her yaştan; anlaşılmayan bir
+        # cümle tutunma da getirmiyor, izleyici sadece kaydırıyor.
+        #
+        # Ölçüm: ElevenLabs 1.0 hızında 142 kelime/dakika. 0.88 çarpanı
+        # ~125'e denk düşüyor — anlatan birinin temposu, haber spikeri
+        # değil. edge-tts zaten daha yavaş okuduğu için yüzdesi daha
+        # ölçülü: -%6'da video 39 saniyeye çıkıyordu ve o uzunlukta
+        # tamamlanma oranı düşüyor.
+        ses_hizi=os.environ.get("SES_HIZI", "-2%"),
         elevenlabs_anahtar=os.environ.get("ELEVENLABS_API_KEY", "").strip(),
         # Jessica: parlak ve sicak bir kadin sesi. Reels'te duz okuyan bir
         # anlatim dinlenmiyor; ELEVENLABS_SES ile degistirilebilir.
         elevenlabs_ses=os.environ.get("ELEVENLABS_SES", "cgSgspJ2msm6clMCkdW9").strip(),
+        # ElevenLabs kendi hız çarpanını alıyor (0.7-1.2 arası). edge-tts'in
+        # yüzdesiyle aynı işi yapıyor ama ayrı bir alan; ikisi ayrı ayrı
+        # verilmezse hangi motor kullanılırsa kullanılsın tempo tutmuyor.
+        elevenlabs_hiz=_ondalik(os.environ.get("ELEVENLABS_HIZ", "0.88"), 0.88),
         ssml=os.environ.get("SSML", "1").strip().lower() not in {"0", "hayir", "hayır", "false"},
         instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )

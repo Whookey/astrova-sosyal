@@ -61,6 +61,23 @@ HAFIZA_YOLU = REELS / "gecmis.json"
 # üçü farklı sebeple siteye gönderiyor: günlük veri, ilişki, açıklayıcı bilgi.
 GUNLUK_SLOTLAR = (0, 1, 3)
 
+# Bir slot düştüğünde hangi formata geçileceği — tercih sırasıyla.
+#
+# Eskiden sıradaki formata geçiliyordu ve o sıra SIRA listesinin kendisiydi;
+# sonuç olarak günün üç videosundan biri sık sık "doğum haritası nedir" gibi
+# soyut bir anlatım oluyordu. O format doğru bilgi veriyor ama akışta duran
+# kişiye kendisiyle ilgili bir şey söylemiyor.
+#
+# İzleyicinin kendini aradığı iki konu var: kendi burcu ve iki burcun uyumu.
+# Sıra bu yüzden önce onları deniyor; anlatıcı formatlar en sona kalıyor.
+YEDEK_SIRA_ADLARI = (
+    "burc_uyumu",
+    "tek_burc",
+    "gunun_burclari",
+    "yukselen",
+    "dogum_haritasi",
+)
+
 
 class UretimHatasi(RuntimeError):
     pass
@@ -310,7 +327,8 @@ def gunun_uclusu(
     for slot, kaydirma in enumerate(GUNLUK_SLOTLAR, start=1):
         # Slot için sırayla formatlar deneniyor: hafızada tekrar diye
         # işaretlenen ya da bu gün zaten kullanılmış olan atlanıyor.
-        denenecek = [kaydirma] + [k for k in range(len(SIRA)) if k != kaydirma]
+        yedekler = [SIRA.index(ad) for ad in YEDEK_SIRA_ADLARI if ad in SIRA]
+        denenecek = [kaydirma] + [k for k in yedekler if k != kaydirma]
         for aday in denenecek:
             gonderi_format = gunun_gonderisi(veri, None, aday).format
             if gonderi_format in kullanilan:

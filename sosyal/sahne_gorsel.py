@@ -13,6 +13,7 @@ ekrandaki kompozisyon da değişiyor:
     sayi          büyük bir sayı ve onu çeviren dolan halka — uyum puanı
     takimyildizi  noktaların çizilerek birleştiği takımyıldız
     enerji        merkezden yayılan halkalar
+    element       burcun elementi (ateş/toprak/hava/su) — iki burçta karşılıklı
 
 Kurulumlar ekranın üst üçte ikisinde duruyor; alt üçte biri altyazının.
 Bölünme bilinçli: Reels'te göz önce ortaya, sonra alta bakıyor ve ikisi
@@ -55,6 +56,55 @@ def _yerlestir(tuval: Image.Image, sprite: Image.Image, merkez, alfa: float = 1.
         (int(merkez[0] - sprite.width / 2), int(merkez[1] - sprite.height / 2)),
         alfa,
     )
+
+
+# Burç → element. Görsel bunu `burclar`dan türetiyor; sahneye ayrıca bir alan
+# eklemek, her formatın onu doldurmayı hatırlamasını gerektirirdi ve biri
+# mutlaka unuturdu.
+ELEMENT = {
+    "aries": "ates", "leo": "ates", "sagittarius": "ates",
+    "taurus": "toprak", "virgo": "toprak", "capricorn": "toprak",
+    "gemini": "hava", "libra": "hava", "aquarius": "hava",
+    "cancer": "su", "scorpio": "su", "pisces": "su",
+}
+
+ELEMENT_ADI = {"ates": "ATEŞ", "toprak": "TOPRAK", "hava": "HAVA", "su": "SU"}
+
+ELEMENT_RENGI = {
+    "ates": NEON_PEMBE,
+    "toprak": NEON_CAM,
+    "hava": ALTIN,
+    "su": NEON_MAVI,
+}
+
+
+def _element_ucgeni(cizim, merkez, boyut: int, element: str, renk, kalinlik: int = 6) -> None:
+    """Klasik element işareti.
+
+    Ateş yukarı üçgen, su aşağı üçgen; hava ve toprak aynı üçgenlerin
+    ortasından bir çizgi geçmiş hâli. Dört işaret de tek bakışta
+    birbirinden ayrılıyor ve hiçbiri burç sembollerine benzemiyor —
+    ekranın değiştiğini anlatan şey tam olarak bu.
+    """
+    mx, my = merkez
+    yarim = boyut / 2
+    yukseklik = boyut * 0.866
+
+    if element in ("ates", "hava"):
+        noktalar = [(mx, my - yukseklik / 2), (mx - yarim, my + yukseklik / 2), (mx + yarim, my + yukseklik / 2)]
+    else:
+        noktalar = [(mx, my + yukseklik / 2), (mx - yarim, my - yukseklik / 2), (mx + yarim, my - yukseklik / 2)]
+
+    cizim.line(noktalar + [noktalar[0]], fill=renk, width=kalinlik, joint="curve")
+
+    # Hava ve toprak, üçgenin ortasından geçen çizgiyle ayrılıyor.
+    if element in ("hava", "toprak"):
+        genislik = yarim * 0.62
+        cizim.line(
+            [(mx - genislik, my), (mx + genislik, my)],
+            fill=renk,
+            width=kalinlik,
+        )
 
 
 class SahneGorseli:
@@ -295,6 +345,95 @@ class SahneGorseli:
         if sahne.burclar:
             sprite = _simge(sahne.burclar[0], 150, NEON_MOR, kalinlik=4)
             _yerlestir(tuval, sprite, (mx, my), giris * 0.55)
+
+    def _element(self, tuval, cizim, sahne, yerel, t, giris) -> None:
+        """Burcun elementi. İki burç varsa ikisi karşılıklı.
+
+        Uyum videolarının en çok tekrar eden cümlesi "ateş ile su aynı hızda
+        ilerlemiyor" ve o cümle söylenirken ekranda yine burç sembolü
+        duruyordu. Element işaretleri hem konuşulan şeyi gösteriyor hem de
+        siluet olarak burç sembollerinden tamamen ayrılıyor — sahne
+        değiştiğinde ekranın değiştiği anlaşılıyor.
+        """
+        mx, my = SAHNE_MERKEZ
+        burclar = [b for b in sahne.burclar if b in ELEMENT]
+
+        if len(burclar) >= 2:
+            elemanlar = [ELEMENT[burclar[0]], ELEMENT[burclar[1]]]
+            merkezler = [(mx - 190, my), (mx + 190, my)]
+        elif burclar:
+            elemanlar = [ELEMENT[burclar[0]]]
+            merkezler = [(mx, my)]
+        else:
+            # Burçsuz sahnede element bilinmiyor: enerji kurulumuna
+            # düşülüyor. Boş bir ekran göstermektense bilinen bir şey.
+            self._enerji(tuval, cizim, sahne, yerel, t, giris)
+            return
+
+        # Nefes alan bir ölçek: sabit duran bir işaret, hareketsiz bir kare.
+        nefes = 1.0 + 0.045 * math.sin(t * 1.5)
+
+        for i, (element, merkez) in enumerate(zip(elemanlar, merkezler)):
+            renk = ELEMENT_RENGI.get(element, NEON_CAM)
+            boyut = int((250 if len(elemanlar) == 1 else 190) * nefes * (0.6 + 0.4 * giris))
+
+            # İşaretin arkasında yavaşça dönen bir halka: derinlik veriyor
+            # ve iki işaret yan yanayken hangisine bakıldığını ayırıyor.
+            r = int(boyut * 0.78)
+            cizim.ellipse(
+                [(merkez[0] - r, merkez[1] - r), (merkez[0] + r, merkez[1] + r)],
+                outline=karistir(ARKA, renk, 0.22 * giris),
+                width=2,
+            )
+
+            _element_ucgeni(
+                cizim,
+                merkez,
+                boyut,
+                element,
+                karistir(ARKA, renk, 0.95 * giris),
+                kalinlik=6 if len(elemanlar) == 1 else 5,
+            )
+
+            ad = ELEMENT_ADI.get(element, "")
+            if ad and self.font_kucuk:
+                cizim.text(
+                    (merkez[0], merkez[1] + boyut * 0.78),
+                    ad,
+                    font=self.font_kucuk,
+                    fill=karistir(ARKA, renk, 0.8 * giris),
+                    anchor="mm",
+                )
+
+            # Elementin kendi burç sembolü, işaretin üstünde küçük.
+            if i < len(burclar):
+                sprite = _simge(burclar[i], 92, karistir(ARKA, METIN, 0.85), kalinlik=4)
+                _yerlestir(tuval, sprite, (merkez[0], merkez[1] - boyut * 0.85), giris)
+
+        # İki element arasında gidip gelen ışık: aradaki ilişkiyi anlatıyor.
+        #
+        # Yol iki işaretin *arasında* kalıyor, merkezden merkeze değil: ilk
+        # hâlinde ışık üçgenlerin üstünden geçiyordu ve iki şekli birden
+        # bozuyordu. Aradaki boşluk zaten anlatılmak istenen şey — iki
+        # elementin arasındaki mesafe.
+        if len(merkezler) == 2:
+            sol, sag = merkezler
+            bosluk = int(190 * 0.62)
+            basla = sol[0] + bosluk
+            bitir = sag[0] - bosluk
+            if bitir > basla:
+                evre = (t * 0.5) % 1.0
+                x = basla + (bitir - basla) * yumusak_gecis(evre)
+                cizim.line(
+                    [(basla, my), (bitir, my)],
+                    fill=karistir(ARKA, NEON_MOR, 0.30 * giris),
+                    width=2,
+                )
+                for r, k in ((10, 0.9), (18, 0.32)):
+                    cizim.ellipse(
+                        [(x - r, my - r), (x + r, my + r)],
+                        fill=karistir(ARKA, NEON_CAM, k * giris),
+                    )
 
     def _enerji(self, tuval, cizim, sahne, yerel, t, giris) -> None:
         """Merkezden yayılan halkalar. Bir şeyin "açıldığı" sahneler için."""
