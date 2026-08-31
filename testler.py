@@ -1,0 +1,177 @@
+"""Ağa çıkmadan çalışan denetimler.
+
+    venv\\Scripts\\python testler.py
+
+Dış bağımlılık yok, pytest gerekmiyor: sistemin tamamı üç dosyalık bir sanal
+ortamda çalışıyor ve yalnızca test için dördüncü bir paket kurmak, kurulumu
+zorlaştırmaktan başka işe yaramaz.
+
+Buradaki testler videonun **kalitesini** değil, kaliteyi bozan bilinen
+hataları koruyor: tekrar eden cümle, kelime kırıntısına dönen altyazı,
+güvenli alanın dışına taşan yazı, bozuk burç sembolü. Hepsi bir kez gerçekten
+oldu.
+"""
+from __future__ import annotations
+
+import sys
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+from sosyal import altyazi, burc_simge, metin  # noqa: E402
+from sosyal.animasyon import ALTYAZI_TABAN, KENAR, YAZI_GENISLIGI  # noqa: E402
+from sosyal.ayar import GENISLIK, YUKSEKLIK  # noqa: E402
+
+gecen = 0
+kalan: list[str] = []
+
+
+def kontrol(ad: str, kosul: bool, ayrinti: str = "") -> None:
+    global gecen
+    if kosul:
+        gecen += 1
+    else:
+        kalan.append(f"{ad}{' — ' + ayrinti if ayrinti else ''}")
+
+
+def _zamanla(cumle: str, pay: float = 0.42):
+    """Cümleyi eşit aralıklı sahte kelime zamanlamasına çevirir."""
+    return [(k, i * pay, i * pay + pay * 0.86) for i, k in enumerate(cumle.split())]
+
+
+# ── Tekrar süzgeci ──────────────────────────────────────────
+
+s = metin.TekrarSuzgeci()
+s.suz("Başak ve Aslan uyumlu mu? Herkesin verdiği cevap yanlış.")
+s.suz("Tablolar 68 diyor. Ama o puan sadece iki güneş burcuna bakıyor.")
+ozet = s.suz(
+    "Başak ve Aslan arasındaki ilişki 68 puanlık bir uyum tablosu çiziyor. "
+    "Ateş hızlanmak, toprak sağlamlaştırmak ister."
+)
+kontrol(
+    "Puanı tekrar eden cümle düşüyor",
+    "puanlık" not in ozet,
+    ozet,
+)
+kontrol("Yeni bilgi kalıyor", "Ateş hızlanmak" in ozet, ozet)
+kontrol(
+    "Birebir tekrar tamamen düşüyor",
+    s.suz("Ateş hızlanmak, toprak sağlamlaştırmak ister.") == "",
+)
+
+# ── SSML ────────────────────────────────────────────────────
+
+ssml = metin.ssml_uygula("Tablolar 68 diyor. Ama o puan yetmiyor.")
+kontrol("Cümle arasına es giriyor", "<break" in ssml, ssml)
+kontrol(
+    "Etiket altyazıya sızmıyor",
+    metin.ssml_temizle(ssml) == "Tablolar 68 diyor. Ama o puan yetmiyor.",
+    metin.ssml_temizle(ssml),
+)
+kontrol(
+    "Tek cümlede es açılmıyor",
+    "<break" not in metin.ssml_uygula("Tek bir cümle var."),
+)
+
+# ── TTS normalizasyonu ──────────────────────────────────────
+
+duz = metin.tts_hazirla("Bugün %20 daha iyi.Yarın 5 dk sürer")
+kontrol("Yüzde okunur hâle geliyor", "yüzde 20" in duz, duz)
+kontrol("Kısaltma açılıyor", "dakika" in duz, duz)
+kontrol("Noktalamadan sonra boşluk var", ".Yarın" not in duz, duz)
+kontrol("Cümle noktalamayla bitiyor", duz.endswith("."), duz)
+
+# ── Senaryo denetimi ────────────────────────────────────────
+
+kontrol(
+    "Temiz senaryo geçiyor",
+    metin.senaryo_kontrol(
+        [
+            "Yay ve Akrep gerçekten uyumsuz mu?",
+            "İlk bakışta öyle görünüyor.",
+            "Ama uyum tablosu 63 veriyor.",
+            "Astrova'da ikinizin haritasını karşılaştırabilirsin.",
+        ]
+    )
+    == [],
+)
+kontrol(
+    "Çağrısız senaryo takılıyor",
+    any(
+        "çağrı" in sorun.lower()
+        for sorun in metin.senaryo_kontrol(["Bir.", "İki.", "Üç.", "Dört."])
+    ),
+)
+kontrol(
+    "Tık tuzağı yakalanıyor",
+    any(
+        "tuzağı" in sorun
+        for sorun in metin.senaryo_kontrol(
+            ["Bunu kimse bilmiyor.", "İki.", "Üç.", "Astrova'ya bak."]
+        )
+    ),
+)
+
+# ── Altyazı bölümlemesi ─────────────────────────────────────
+
+bolumler = altyazi.bolumle(
+    _zamanla("İlk bakışta öyle görünüyor: ateş elementi ile su elementi aynı hızda ilerlemiyor.")
+)
+kontrol("Öbeklere bölünüyor", len(bolumler) >= 2, str(len(bolumler)))
+kontrol(
+    "Hiçbir öbek tek kelime değil",
+    all(len(b.kelimeler) > 1 for b in bolumler),
+    " | ".join(b.metin for b in bolumler),
+)
+kontrol(
+    "Öbek uzunluğu tavanı aşmıyor",
+    all(len(b.metin) <= altyazi.EN_FAZLA_HARF for b in bolumler),
+    " | ".join(f"{len(b.metin)}" for b in bolumler),
+)
+kontrol(
+    "Öbekler sırayla ve boşluksuz",
+    all(bolumler[i].bit <= bolumler[i + 1].bas + 0.001 for i in range(len(bolumler) - 1)),
+)
+kontrol(
+    "Kelimeler kaybolmuyor",
+    " ".join(b.metin for b in bolumler)
+    == "İlk bakışta öyle görünüyor: ateş elementi ile su elementi aynı hızda ilerlemiyor.",
+)
+kontrol("Boş girdi boş çıktı veriyor", altyazi.bolumle([]) == [])
+
+# ── Güvenli alan ────────────────────────────────────────────
+
+kontrol(
+    "Yazı sağ sütunun altına girmiyor",
+    KENAR + YAZI_GENISLIGI <= GENISLIK - 160,
+    f"{KENAR + YAZI_GENISLIGI}",
+)
+kontrol(
+    "Altyazı alt arayüzün üstünde kalıyor",
+    ALTYAZI_TABAN <= YUKSEKLIK - 430,
+    f"{ALTYAZI_TABAN}",
+)
+
+# ── Burç sembolleri ─────────────────────────────────────────
+
+kontrol("On iki sembol tanımlı", len(burc_simge.TARIFLER) == 12, str(len(burc_simge.TARIFLER)))
+kontrol(
+    "Türkçe adların hepsi eşleşiyor",
+    all(v in burc_simge.TARIFLER for v in burc_simge.TURKCE_ANAHTAR.values()),
+)
+for ad in burc_simge.TARIFLER:
+    sprite = burc_simge.simge(ad, 120, (100, 200, 255))
+    dolu = sprite.getchannel("A").getbbox()
+    kontrol(f"{ad} sembolü çiziliyor", dolu is not None and sprite.width > 0)
+
+kontrol(
+    "Türkçe ad ile site anahtarı aynı sembolü veriyor",
+    burc_simge.simge("Başak", 100, (0, 255, 255)).tobytes()
+    == burc_simge.simge("virgo", 100, (0, 255, 255)).tobytes(),
+)
+
+# ── Sonuç ───────────────────────────────────────────────────
+
+print(f"\n{gecen} geçti, {len(kalan)} kaldı")
+for sorun in kalan:
+    print(f"  KALDI: {sorun}")
+raise SystemExit(1 if kalan else 0)
