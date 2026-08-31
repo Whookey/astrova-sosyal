@@ -1,21 +1,39 @@
-"""Günün gönderisi: hangi format, hangi hook, hangi cümleler, hangi etiketler.
+"""Senaryo motoru: bir Reels'in ne anlatacağı, hangi sırayla ve hangi görselle.
 
-Yorumların kendisi astro-va.com'dan geliyor. Burada yeniden yazılsaydı iki ayrı
-astroloji sitesi olurdu ve paylaşımı görüp gelen kişi sitede başka bir şey
-bulurdu — sosyal medyadan gelen trafiğin geri gelmemesinin en sık sebebi bu.
+Önceki hâl bir senaryo motoru değildi, bir cümle listesiydi: siteden gelen
+metin parçalara bölünüp arka arkaya diziliyordu. Sonuç ekranda şöyle
+duruyordu —
 
-Bu dosyanın işi o yorumları izlenecek bir videoya dönüştürmek. Üç kural
-belirliyor:
+    "Başak + Aslan."
+    "Herkesin verdiği cevap."
+    "Yanlış."
+    "Tablolar 68 diyor."
 
-  1. **İlk cümle bir iddia ya da soru olmak zorunda.** Reels'te karar ilk bir
-     buçuk saniyede veriliyor ve "12 Ekim, on iki burç için bugün" diye
-     başlayan bir video o kararı kaybediyor. Hook, izleyiciye kendisiyle
-     ilgili bir şey söylemeli: "üç burç için zor bir gün — seninki var mı?"
-  2. **Video kısa.** Tamamlanma oranı Reels'in en ağır sinyali; otuz saniyede
-     biten bir video, kırk beş saniyede bitenden çok daha fazla kişiye
-     gösteriliyor. Bu yüzden sahne sayısı ve cümle uzunluğu sıkı tutuluyor.
-  3. **Son sahne yorum ister.** Yorum, beğeniden de kaydetmeden de ağır bir
-     sinyal ve astrolojide cevabı herkeste hazır: burcun ne.
+Bunlar cümle değil, cümle kırıntısı. İzleyici bağlantıyı kendisi kurmak
+zorunda kalıyor ve kurmuyor: kaydırıyor. Videonun otomatik üretildiği de tam
+burada belli oluyor.
+
+Buradaki kurgu bir hikâye iskeleti:
+
+    KANCA      merak ya da iddia — ilk üç saniye
+    MERAK      neden bakmaya devam etmeli
+    BİLGİ      asıl veri (siteden gelen)
+    AÇIKLAMA   o verinin ne demek olduğu
+    SONUÇ      izleyiciye dönen cümle
+    ÇAĞRI      tek ve net bir adım
+
+Her sahne **tam bir cümle** konuşuyor. Ekrana bölünmesi ayrı bir iş
+(`altyazi.py`) ve orada da kelime kelime değil, anlam öbeği olarak
+bölünüyor.
+
+Her sahnenin bir de görseli var (`gorsel` alanı): sahne neyi anlatıyorsa onu
+gösteren bir sahne kurulumu — iki burç sembolü, tek sembol, dönen çark, uyum
+puanı. Bütün video boyunca aynı arka planı göstermek, videoyu "arka plan +
+altyazı" hissine düşüren şeydi.
+
+Metnin bilgisi hâlâ siteden geliyor; burada yeniden yazılan tek şey o bilgiyi
+saran cümleler. Paylaşımı görüp astro-va.com'a gelen kişi orada aynı yorumu
+buluyor.
 """
 from __future__ import annotations
 
@@ -24,20 +42,40 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from .ayar import Ayarlar
+from .metin import TekrarSuzgeci, cumlelere_bol, kucult
+
+# ── Sahne modeli ────────────────────────────────────────────
+
+# Sahne türleri. Görsel kurgu ve süre bunlara bakıyor: kanca sahnesi daha
+# hızlı giriyor, çağrı sahnesi ekranda biraz daha uzun duruyor.
+KANCA = "kanca"
+MERAK = "merak"
+BILGI = "bilgi"
+ACIKLAMA = "aciklama"
+SONUC = "sonuc"
+CAGRI = "cagri"
 
 
 @dataclass
 class Sahne:
-    """Bir sahne: seslendirilen cümle, üstteki rozet ve varsa büyük başlık.
+    """Bir sahne: konuşulan cümle, sahnenin işlevi ve görsel kurulumu.
 
-    Ekrandaki akan yazı `konusma`nın kendisi — altyazı sesle birlikte kelime
-    kelime vurgulanıyor. Ayrı bir "ekran metni" tutulmuyor: ikisi ayrı
-    olduğunda izleyici hangisini takip edeceğini bilemiyor.
+    `konusma` tam ve doğal bir cümle. Ekranda nasıl bölüneceğine bu dosya
+    karışmıyor — bölme, gerçek konuşma zamanlamasıyla `altyazi.py`de yapılıyor.
     """
 
     konusma: str
-    baslik: str = ""
-    buyuk: str = ""
+    tur: str = BILGI
+    # Görsel kurulum: "ikili", "tek", "cark", "sayi", "takimyildizi", "enerji"
+    gorsel: str = "cark"
+    # Görselde kullanılacak burçlar (site anahtarı ya da Türkçe ad).
+    burclar: tuple[str, ...] = ()
+    # Üstteki küçük etiket. Boşsa çizilmiyor.
+    rozet: str = ""
+    # Ekranda büyük gösterilecek sayı (uyum puanı gibi).
+    sayi: str = ""
+    # Seslendirmede öne çıkarılacak kelimeler.
+    vurgular: tuple[str, ...] = ()
 
 
 @dataclass
@@ -48,21 +86,19 @@ class Gonderi:
     aciklama: str
     etiketler: list[str]
     hedef: str
+    # Videonun konusu — geçmişle karşılaştırıp aynı şeyi iki gün üst üste
+    # anlatmamak için (`hafiza.py`).
+    konu: str = ""
+    baslik: str = ""
+    kategori: str = ""
+    sahne_metinleri: list[str] = field(default_factory=list)
 
     @property
     def anlatim(self) -> str:
         return " ".join(sahne.konusma for sahne in self.sahneler)
 
 
-# Etiketler: az ve konu odaklı.
-#
-# Otuz etiketli gönderi 2019'da işe yarıyordu; bugün Instagram konuyu metinden
-# çıkarıyor ve etiket yığını erişimi artırmıyor, spam sinyali veriyor. Beş-yedi
-# etiket, biri geniş biri dar olacak şekilde.
-#
-# #keşfet Türkiye'de hâlâ yaygın kullanılıyor ve zararı yok; tek başına erişim
-# getirmiyor ama Türkçe içerik havuzuna işaret ediyor.
-ORTAK_ETIKETLER = ["astroloji", "burçlar", "keşfet"]
+# ── Sabitler ────────────────────────────────────────────────
 
 BURC_ETIKETI = {
     "Koç": "koçburcu",
@@ -79,18 +115,13 @@ BURC_ETIKETI = {
     "Balık": "balıkburcu",
 }
 
-# Yorum isteyen kapanış. Videonun son iki saniyesi bunun için ayrılıyor:
-# izleyici zaten "benim burcum ne diyor" diye düşünüyor ve o düşünceyi yoruma
-# çevirmek tek bir soru cümlesi.
-YORUM_SORUSU = "Senin burcun ne? Yoruma yaz, bakalım."
-
 
 def gunun_verisi(ayarlar: Ayarlar, gun: str | None = None) -> dict:
     """Siteden günün içeriğini çeker."""
     adres = f"{ayarlar.site}/api/social/today"
     if gun:
         adres += f"?gun={gun}"
-    istek = urllib.request.Request(adres, headers={"User-Agent": "astrova-sosyal/1"})
+    istek = urllib.request.Request(adres, headers={"User-Agent": "astrova-sosyal/2"})
     with urllib.request.urlopen(istek, timeout=30) as cevap:
         govde = json.loads(cevap.read().decode("utf-8"))
     if not govde.get("success"):
@@ -98,202 +129,299 @@ def gunun_verisi(ayarlar: Ayarlar, gun: str | None = None) -> dict:
     return govde["data"]
 
 
-def _kirp(metin: str, sinir: int) -> str:
-    """Cümle sınırından kısaltır.
+def _gun_sayisi(tarih: str) -> int:
+    """Tarihten türeyen sayı. Varyant seçimleri buna bakıyor: aynı gün her
+    çalıştırmada aynı kanca, ertesi gün başkası."""
+    try:
+        y, a, g = (int(p) for p in tarih.split("-"))
+    except ValueError:
+        return 0
+    return y * 372 + a * 31 + g
 
-    Yarım kalan bir cümle ("…iş bölümü…") gönderiyi ucuz gösteriyor ve
-    izleyici cümleyi tamamlamak için siteye gitmiyor, kaydırıyor. Sınıra en
-    yakın cümle sonu aranıyor; tam cümle uğruna sınırın %15 üstüne çıkmaya
-    izin var. Hiç cümle sonu yoksa son çare kelimeden kesmek.
+
+def _sec(secenekler: list[str], tohum: int) -> str:
+    """Varyantlardan birini seçer. Her video aynı cümleyle başlamasın diye."""
+    return secenekler[tohum % len(secenekler)]
+
+
+def _tek_cumle(metin: str, sinir: int = 150) -> str:
+    """Metnin ilk tam cümlesini, gerekiyorsa ikincisini de alır.
+
+    Kırpma cümle sınırından yapılıyor: yarım bırakılan bir cümle hem
+    seslendirmede tuhaf duruyor hem de ekranda "…" ile bitiyor ve bu, videoyu
+    otomatik üretilmiş gösteren en ucuz ayrıntı.
     """
-    metin = " ".join(metin.split())
-    if len(metin) <= sinir:
-        return metin
-
-    tavan = int(sinir * 1.15)
-    en_iyi = -1
-    for isaret in (". ", "! ", "? "):
-        yer = 0
-        while True:
-            yer = metin.find(isaret, yer)
-            if yer < 0 or yer > tavan:
-                break
-            en_iyi = max(en_iyi, yer)
-            yer += 1
-
-    if en_iyi > sinir * 0.25:
-        return metin[: en_iyi + 1]
-
-    kesik = metin[:sinir]
-    bosluk = kesik.rfind(" ")
-    return (kesik[:bosluk] if bosluk > 0 else kesik).rstrip(",;:") + "…"
+    cumleler = cumlelere_bol(metin)
+    if not cumleler:
+        return ""
+    cikti = cumleler[0]
+    for sonraki in cumleler[1:]:
+        if len(cikti) + len(sonraki) + 1 > sinir:
+            break
+        cikti = f"{cikti} {sonraki}"
+    return cikti
 
 
-def _aciklama(hook: str, govde: str, cagri: str) -> str:
-    """Instagram açıklaması: ilk satır akışta görünen tek satır.
+def _nokta(metin: str) -> str:
+    """Cümleyi noktalamayla bitirir. Noktasız cümleyi seslendirme asılı
+    bırakıyor, cümle sonu düşmüyor ve robot gibi duyuluyor."""
+    metin = metin.strip()
+    if metin and metin[-1] not in ".!?…":
+        metin += "."
+    return metin
 
-    Instagram artık açıklama metnini de aramada tarıyor, yani buraya yazılan
-    Türkçe kelimeler etiketler kadar iş görüyor. Yapı sabit: hook, gövde,
-    yorum sorusu, çağrı.
+
+# ── Çağrılar ────────────────────────────────────────────────
+#
+# Her videoda aynı cümleyi tekrar etmek, hesabı takip eden birinde "bot"
+# izlenimi bırakıyor. Çağrılar formata göre ayrı ve kendi içinde varyantlı.
+CAGRILAR = {
+    "natal": [
+        "Kendi doğum haritanı Astrova'da ücretsiz çıkarabilirsin.",
+        "Doğum haritanı görmek istersen adres profilde: astro-va.com.",
+        "Haritanın tamamını Astrova'da, üyelik olmadan görebilirsin.",
+    ],
+    "synastry": [
+        "İkinizin doğum tarihini Astrova'ya gir, gerçek uyum puanınızı gör.",
+        "Aranızdaki gezegen açılarını Astrova'da ücretsiz hesaplayabilirsin.",
+        "Uyum analizinin tamamı Astrova'da; iki tarih girmen yeterli.",
+    ],
+    "daily": [
+        "Kendi burcunun bugünkü yorumunu Astrova'da okuyabilirsin.",
+        "On iki burcun bugünü Astrova'da, profildeki linkte.",
+        "Bugünün tamamını görmek için Astrova'ya bakabilirsin.",
+    ],
+    "rising": [
+        "Yükselenini Astrova'da otuz saniyede hesaplayabilirsin.",
+        "Doğum saatini gir, yükselenini Astrova ücretsiz söylesin.",
+    ],
+}
+
+# Yorum isteyen kapanış ayrı bir cümle olarak duruyor: çağrı ile aynı cümleye
+# sıkıştırıldığında ikisi de zayıflıyor.
+#
+# "Listede var mıydı" yalnızca birden çok burcun sayıldığı videoda anlamlı;
+# tek burcu anlatan bir videonun sonunda ortada liste olmuyor ve soru
+# videoyu izlememiş gibi duruyor.
+YORUM_SORULARI = [
+    "Peki senin burcun ne? Yoruma yaz.",
+    "Sen hangi burçsun? Yorumlara bekliyorum.",
+    "Burcunu yoruma yaz, ona da bakalım.",
+]
+YORUM_SORULARI_LISTE = YORUM_SORULARI + ["Burcun bu listede var mıydı? Yoruma yaz."]
+
+
+class Kurgu:
+    """Sahneleri tekrar süzgecinden geçirerek biriktirir.
+
+    İki tür sahne var:
+
+      · `anlat` — bizim yazdığımız cümleler. Süzülmüyor; hikâyenin iskeleti
+        onlar. Ama hafızaya alınıyor, çünkü siteden gelen bir cümlenin onları
+        tekrar etmesi de tekrar.
+      · `veri` — siteden gelen metin. Sırayla adaylar deneniyor; ilk tekrar
+        olmayan kullanılıyor, hiçbiri kalmazsa sahne kurulmuyor.
     """
-    return f"{hook}\n\n{govde}\n\n{YORUM_SORUSU}\n\n{cagri}"
+
+    def __init__(self) -> None:
+        self.suzgec = TekrarSuzgeci()
+        self.sahneler: list[Sahne] = []
+
+    def anlat(self, konusma: str, **kwargs) -> Sahne:
+        konusma = _nokta(konusma)
+        self.suzgec.kaydet(konusma)
+        sahne = Sahne(konusma=konusma, **kwargs)
+        self.sahneler.append(sahne)
+        return sahne
+
+    def veri(self, adaylar: list[str], sinir: int = 150, **kwargs) -> bool:
+        metin = self.suzgec.ilk_uygun([a for a in adaylar if a])
+        if not metin:
+            return False
+        self.sahneler.append(Sahne(konusma=_nokta(_tek_cumle(metin, sinir)), **kwargs))
+        return True
 
 
 # ── Formatlar ───────────────────────────────────────────────
 
 
-def _gunun_burclari(veri: dict) -> Gonderi:
-    """Günün yorumları — en çok kaydedilen format.
-
-    Kişi kendi burcunu arıyor, videoyu geri sarıyor ve kaydediyor. Kaydetme
-    Reels'te en ağır sinyallerden biri; dört burç gösterip kalanı siteye
-    bırakmak hem videoyu kısa tutuyor hem tıklama sebebi veriyor.
-    """
-    burclar = veri["signs"][:4]
-    adlar = ", ".join(b["nameTr"] for b in burclar)
-
-    sahneler = [
-        Sahne(
-            konusma="Bugün dört burcun günü tamamen değişiyor. Seninki var mı?",
-            baslik="BUGÜN",
-            buyuk="Seninki var mı?",
-        )
-    ]
-
-    for burc in burclar:
-        cumle = _kirp(burc["advice"] or burc["summary"], 105)
-        sahneler.append(Sahne(konusma=f"{burc['nameTr']}. {cumle}", baslik=burc["nameTr"].upper()))
-
-    sahneler.append(
-        Sahne(
-            konusma=(
-                "Kalan sekiz burç ve kendi doğum haritan profildeki linkte. Ücretsiz. "
-                + YORUM_SORUSU
-            ),
-            baslik="DEVAMI",
-            buyuk="Link profilde",
-        )
-    )
-
-    return Gonderi(
-        format="gunun_burclari",
-        tarih=veri["date"],
-        sahneler=sahneler,
-        aciklama=_aciklama(
-            "Bugün dört burcun günü tamamen değişiyor. Seninki var mı?",
-            f"Videoda {adlar} var. Kalan sekiz burcun yorumu ve kendi doğum haritan "
-            "profildeki linkte — üyelik yok, ücretsiz.\n\n"
-            "Doğum haritan güneş burcundan çok daha fazlasını söyler: Ay'ın, "
-            "Merkür'ün ve yükselenin bambaşka burçlarda olabilir.",
-            "🔮 astro-va.com — ücretsiz doğum haritası",
-        ),
-        etiketler=ORTAK_ETIKETLER + ["günlükburç", "burçyorumları", "astrolojitürkiye"],
-        hedef=veri["links"]["daily"],
-    )
+def _element(veri: dict, burc_anahtari: str) -> str:
+    for b in veri["signs"]:
+        if b["sign"] == burc_anahtari:
+            return (b.get("element") or "").lower()
+    return ""
 
 
 def _burc_uyumu(veri: dict) -> Gonderi:
-    """Uyum — en çok aranan konu, en yüksek satın alma niyeti."""
+    """İlişki formatı: iki burç, bir soru, bir puan ve bir açıklama.
+
+    Reels'te en çok yorum alan konu bu: cevabı herkeste hazır ve herkes
+    kendini ya da partnerini arıyor.
+    """
     cift = veri["pair"]
     a, b = cift["aNameTr"], cift["bNameTr"]
+    a_key, b_key = cift["a"], cift["b"]
+    puan = str(cift["score"])
+    tohum = _gun_sayisi(veri["date"])
+    ikili = (a_key, b_key)
 
-    sahneler = [
-        Sahne(
-            konusma=f"{a} ve {b} uyumlu mu? Herkesin verdiği cevap yanlış.",
-            baslik="UYUM",
-            buyuk=f"{a} + {b}",
-        ),
-        Sahne(
-            konusma=f"Tablolar {cift['score']} diyor. Ama o puan sadece iki güneş burcuna bakıyor.",
-            baslik=f"{cift['score']}/100",
-        ),
-        Sahne(konusma=_kirp(cift["summary"], 130), baslik="ÖZET"),
+    kurgu = Kurgu()
+
+    kanca = _sec(
+        [
+            f"{a} ve {b} gerçekten uyumsuz mu?",
+            f"{a} ile {b} bir arada yürür mü, yoksa herkes mi yanılıyor?",
+            f"{a} ve {b} çiftine neden hep 'olmaz' deniyor?",
+        ],
+        tohum,
+    )
+    kurgu.anlat(kanca, tur=KANCA, gorsel="ikili", burclar=ikili, vurgular=(a, b))
+
+    a_el, b_el = _element(veri, a_key), _element(veri, b_key)
+    if a_el and b_el and a_el != b_el:
+        merak = f"İlk bakışta öyle görünüyor: {a_el} elementi ile {b_el} elementi aynı hızda ilerlemiyor."
+    else:
+        merak = "İlk bakışta öyle görünüyor, çünkü ikisi de aynı şeyi farklı yerden istiyor."
+    kurgu.anlat(merak, tur=MERAK, gorsel="ikili", burclar=ikili, rozet="İLK BAKIŞ")
+
+    kurgu.anlat(
+        f"Ama uyum tablosu bu ikiliye yüz üzerinden {puan} veriyor.",
+        tur=BILGI,
+        gorsel="sayi",
+        burclar=ikili,
+        sayi=puan,
+        rozet="UYUM PUANI",
+        vurgular=(puan,),
+    )
+
+    # Sitenin özeti ve bölümleri: hangisi tekrar değilse o anlatılıyor.
+    havuz = [cift.get("summary", "")] + [
+        bolum.get("body", "") for bolum in cift.get("sections", [])
     ]
+    # Tek bir analiz sahnesi: iki tanesi videoyu kırk saniyenin üstüne
+    # çıkarıyor ve Reels'te tamamlanma oranı orada düşüyor. Söylenecek şey
+    # zaten sitede duruyor, video onun sebebini veriyor.
+    for aday in havuz:
+        if kurgu.veri([aday], sinir=120, tur=ACIKLAMA, gorsel="ikili", burclar=ikili,
+                      rozet="ANALİZ"):
+            break
 
-    for bolum in cift["sections"][:1]:
-        sahneler.append(Sahne(konusma=_kirp(bolum["body"], 125), baslik=bolum["heading"].upper()))
+    kurgu.anlat(
+        "Çünkü bu puan yalnızca iki güneş burcuna bakıyor; "
+        "Ay, Venüs ve Mars ikinizde de bambaşka burçlarda olabilir.",
+        tur=SONUC,
+        gorsel="takimyildizi",
+        burclar=ikili,
+        rozet="ASIL MESELE",
+    )
 
-    sahneler.append(
-        Sahne(
-            konusma=(
-                "Gerçek uyum iki doğum haritasının karşılaştırmasında. "
-                "İkinizin tarihini gir, ücretsiz gör. " + YORUM_SORUSU
-            ),
-            baslik="ASIL CEVAP",
-            buyuk="İki harita, iki insan",
-        )
+    kurgu.anlat(
+        _sec(CAGRILAR["synastry"], tohum) + " " + _sec(YORUM_SORULARI, tohum + 1),
+        tur=CAGRI,
+        gorsel="ikili",
+        burclar=ikili,
+        rozet="ASTROVA",
     )
 
     return Gonderi(
         format="burc_uyumu",
         tarih=veri["date"],
-        sahneler=sahneler,
-        aciklama=_aciklama(
-            f"{a} ve {b} uyumlu mu? Herkesin verdiği cevap yanlış.",
-            f"Uyum tabloları {cift['score']}/100 diyor ama o puan sadece iki güneş "
-            "burcuna bakıyor: 144 ihtimalden biri.\n\n"
-            "Gerçek uyum iki doğum haritasının karşılaştırılmasında çıkıyor — Ay, "
-            "Venüs ve Mars ikinizde de bambaşka burçlarda olabilir. İkinizin doğum "
-            "tarihini gir, aranızdaki gezegen açılarını ve uyum puanını ücretsiz gör.",
-            "💜 astro-va.com — ücretsiz burç uyumu hesaplama",
+        sahneler=kurgu.sahneler,
+        konu=f"uyum:{a_key}-{b_key}",
+        baslik=f"{a} ve {b} uyumu",
+        kategori="iliski",
+        aciklama=(
+            f"{kanca}\n\n"
+            f"Uyum tabloları {puan}/100 diyor. Ama o puan yalnızca iki güneş burcuna "
+            "bakıyor — 144 ihtimalden biri.\n\n"
+            "Gerçek uyum iki doğum haritasının karşılaştırılmasında çıkıyor: Ay, Venüs "
+            "ve Mars ikinizde de bambaşka burçlarda olabilir. İkinizin doğum tarihini "
+            "girip aranızdaki gezegen açılarını ve uyum puanını ücretsiz görebilirsin.\n\n"
+            + _sec(YORUM_SORULARI, tohum + 1)
+            + "\n\n💜 astro-va.com — ücretsiz burç uyumu hesaplama"
         ),
-        etiketler=ORTAK_ETIKETLER
-        + ["burçuyumu", "sinastri", BURC_ETIKETI.get(a, "burçlar"), BURC_ETIKETI.get(b, "burçlar")],
+        etiketler=_etiketler("iliski", [a, b]),
         hedef=veri["links"]["synastry"],
     )
 
 
-def _yukselen(veri: dict) -> Gonderi:
-    """Yükselen: hem en çok aranan hem satın alma niyetine en yakın konu."""
-    sahneler = [
-        Sahne(
-            konusma="Güneş burcun sana hiç uymuyorsa, sorun sende değil.",
-            baslik="YÜKSELEN",
-            buyuk="Sorun sende değil",
-        ),
-        Sahne(
-            konusma=(
-                "Güneş burcun doğum tarihinden çıkıyor. Yükselenin doğum saatinden, "
-                "ve her iki saatte bir değişiyor."
-            ),
-            baslik="FARK",
-        ),
-        Sahne(
-            konusma=(
-                "Yükselen, insanların seni ilk gördüğünde ne gördüğü. "
-                "Aynı gün doğan iki kişi dışarıdan bambaşka görünebilir."
-            ),
-            baslik="NE ANLATIR",
-        ),
-        Sahne(
-            konusma="Doğum saatinin dört dakika şaşması yükseleni bir derece kaydırıyor.",
-            baslik="DİKKAT",
-            buyuk="4 dakika = 1 derece",
-        ),
-        Sahne(
-            konusma=(
-                "Yükselenini otuz saniyede ücretsiz hesapla, link profilde. " + YORUM_SORUSU
-            ),
-            baslik="HESAPLA",
-            buyuk="Link profilde",
-        ),
-    ]
+def _gunun_burclari(veri: dict) -> Gonderi:
+    """Günlük format: dört burç, dört ayrı cümle, her biri kendi sembolüyle."""
+    tohum = _gun_sayisi(veri["date"])
+    kurgu = Kurgu()
+
+    kanca = _sec(
+        [
+            "Bugün üç burç için gün, planladıklarından farklı ilerliyor.",
+            "Bugün üç burcun ritmi değişiyor. Seninki listede mi?",
+            "Bugün bazı burçlar için küçük bir karar, günün tamamını çeviriyor.",
+        ],
+        tohum,
+    )
+    kurgu.anlat(kanca, tur=KANCA, gorsel="cark", rozet=veri.get("dateTr", "BUGÜN"))
+
+    # Üç burç: dördüncüsü videoyu kırk saniyeye taşıyor ve tamamlanma oranı
+    # düşüyor. Kalan burçlar zaten sitede ve videonun işi oraya göndermek.
+    secilenler: list[dict] = []
+    for burc in veri["signs"]:
+        if len(secilenler) >= 3:
+            break
+        ad = burc["nameTr"]
+        eklendi = kurgu.veri(
+            [burc.get("advice", ""), burc.get("summary", ""), burc.get("headline", "")],
+            sinir=120,
+            tur=BILGI,
+            gorsel="tek",
+            burclar=(burc["sign"],),
+            rozet=ad.upper(),
+            vurgular=(ad,),
+        )
+        if eklendi:
+            # Burç adı cümlenin başına sonradan ekleniyor: süzgeç adı değil,
+            # cümlenin bilgisini karşılaştırmalı.
+            son = kurgu.sahneler[-1]
+            govde = kucult(son.konusma[0]) + son.konusma[1:]
+            # Cümle zaten "Bugün" ile başlıyorsa öneke "bugün" koymak
+            # "bugün: bugün" üretiyor — sitenin öğütleri çoğu gün böyle
+            # başlıyor ve bu, videoyu şablon gibi gösteren cinsten bir hata.
+            onek = f"{ad} için:" if govde.startswith("bugün") else f"{ad} için bugün:"
+            son.konusma = f"{onek} {govde}"
+            secilenler.append(burc)
+
+    adlar = ", ".join(b["nameTr"] for b in secilenler)
+    kalan = 12 - len(secilenler)
+
+    kurgu.anlat(
+        f"Aynı gün, kalan {kalan} burçta {kalan} bambaşka hikâye anlatıyor.",
+        tur=SONUC,
+        gorsel="cark",
+        rozet="VE DİĞERLERİ",
+    )
+    kurgu.anlat(
+        _sec(CAGRILAR["daily"], tohum) + " " + _sec(YORUM_SORULARI_LISTE, tohum),
+        tur=CAGRI,
+        gorsel="cark",
+        rozet="ASTROVA",
+    )
 
     return Gonderi(
-        format="yukselen",
+        format="gunun_burclari",
         tarih=veri["date"],
-        sahneler=sahneler,
-        aciklama=_aciklama(
-            "Güneş burcun sana hiç uymuyorsa, sorun sende değil.",
-            "Güneş burcu doğum tarihinden çıkar; yükselen doğum saatinden ve her iki "
-            "saatte bir değişir. Aynı gün doğan iki kişi dışarıdan bambaşka görünebilir.\n\n"
-            "Yükselen, insanların seni ilk gördüğünde gördüğü şey — haritanın da "
-            "başlangıç noktası. Doğum saatinin dört dakika şaşması yükseleni bir derece "
-            "kaydırır, o yüzden kimlikteki saati kullan.",
-            "⬆️ astro-va.com — ücretsiz yükselen burç hesaplama",
+        sahneler=kurgu.sahneler,
+        konu="gunluk:" + ",".join(b["sign"] for b in secilenler),
+        baslik=f"Bugün: {adlar}",
+        kategori="gunluk",
+        aciklama=(
+            f"{kanca}\n\n"
+            f"Videoda {adlar} var. Kalan {kalan} burcun bugünkü yorumu ve kendi doğum "
+            "haritan astro-va.com'da — üyelik yok, ücretsiz.\n\n"
+            "Doğum haritan güneş burcundan çok daha fazlasını söyler: Ay'ın, Merkür'ün "
+            "ve yükselenin bambaşka burçlarda olabilir.\n\n"
+            + _sec(YORUM_SORULARI, tohum)
+            + "\n\n🔮 astro-va.com — ücretsiz günlük burç yorumu"
         ),
-        etiketler=ORTAK_ETIKETLER + ["yükselenburç", "yükselenburçhesaplama", "doğumharitası"],
-        hedef=veri["links"]["rising"],
+        etiketler=_etiketler("gunluk", [b["nameTr"] for b in secilenler]),
+        hedef=veri["links"]["daily"],
     )
 
 
@@ -301,97 +429,247 @@ def _tek_burc(veri: dict) -> Gonderi:
     odak = veri["focus"]
     burc = next(b for b in veri["signs"] if b["sign"] == odak["sign"])
     ad = burc["nameTr"]
+    tohum = _gun_sayisi(veri["date"])
+    kurgu = Kurgu()
 
-    sahneler = [
-        Sahne(
-            konusma=f"{ad} burcuysan bugünü kaydet. Sebebini birazdan anlayacaksın.",
-            baslik=ad.upper(),
-            buyuk=f"{ad} burçları",
-        ),
-        Sahne(konusma=_kirp(burc["summary"], 140), baslik="BUGÜN"),
-        Sahne(konusma=_kirp(burc["advice"], 120), baslik="ÖNERİ"),
-        Sahne(
-            konusma=(
-                f"Ama bu yorum {ad} burcunda doğan herkes için aynı. Doğum haritan sadece senin."
-            ),
-            baslik="AMA",
-            buyuk="Bu yorum herkese aynı",
-        ),
-        Sahne(
-            konusma="Kendi haritanı ücretsiz hesapla, link profilde. " + YORUM_SORUSU,
-            baslik="SENİN HARİTAN",
-            buyuk="Link profilde",
-        ),
-    ]
+    kanca = _sec(
+        [
+            f"{ad} burcuysan bugünü bir kenara not et.",
+            f"Bugün {ad} burçları için sıradan bir gün değil.",
+            f"{ad} burcuysan bugün fark ettiğin o his tesadüf değil.",
+        ],
+        tohum,
+    )
+    kurgu.anlat(kanca, tur=KANCA, gorsel="tek", burclar=(burc["sign"],), vurgular=(ad,))
+    kurgu.anlat(
+        "Çünkü günün havası tam da senin doğal ritmine denk geliyor.",
+        tur=MERAK,
+        gorsel="enerji",
+        burclar=(burc["sign"],),
+        rozet="NEDEN",
+    )
+
+    for baslik, alan, sinir in (
+        ("BUGÜN", "summary", 145),
+        ("ÖNERİ", "advice", 120),
+        ("BAŞLIK", "headline", 120),
+    ):
+        if len(kurgu.sahneler) >= 4:
+            break
+        kurgu.veri(
+            [burc.get(alan, "")],
+            sinir=sinir,
+            tur=BILGI,
+            gorsel="tek",
+            burclar=(burc["sign"],),
+            rozet=baslik,
+        )
+
+    kurgu.anlat(
+        f"Ama bu yorum {ad} burcunda doğan herkes için aynı; doğum haritan sadece senin.",
+        tur=SONUC,
+        gorsel="takimyildizi",
+        burclar=(burc["sign"],),
+        rozet="AMA",
+    )
+    kurgu.anlat(
+        _sec(CAGRILAR["natal"], tohum) + " " + _sec(YORUM_SORULARI, tohum + 2),
+        tur=CAGRI,
+        gorsel="tek",
+        burclar=(burc["sign"],),
+        rozet="ASTROVA",
+    )
 
     return Gonderi(
         format="tek_burc",
         tarih=veri["date"],
-        sahneler=sahneler,
-        aciklama=_aciklama(
-            f"{ad} burcuysan bugünü kaydet.",
-            f"{_kirp(burc['summary'], 220)}\n\n"
+        sahneler=kurgu.sahneler,
+        konu=f"tekburc:{burc['sign']}",
+        baslik=f"{ad} burcu bugün",
+        kategori="gunluk",
+        aciklama=(
+            f"{kanca}\n\n"
+            f"{_tek_cumle(burc.get('summary', ''), 220)}\n\n"
             f"Bu yorum {ad} burcunda doğan herkes için geçerli. Doğum haritan ise "
-            "sadece senin: Ay'ın, Merkür'ün ve yükselenin bambaşka burçlarda olabilir.",
-            "✨ astro-va.com — ücretsiz doğum haritası",
+            "sadece senin: Ay'ın, Merkür'ün ve yükselenin bambaşka burçlarda olabilir.\n\n"
+            + _sec(YORUM_SORULARI, tohum + 2)
+            + "\n\n✨ astro-va.com — ücretsiz doğum haritası"
         ),
-        etiketler=ORTAK_ETIKETLER + [BURC_ETIKETI.get(ad, "burçlar"), "günlükburç", "burçyorumu"],
+        etiketler=_etiketler("gunluk", [ad]),
         hedef=burc["url"],
     )
 
 
+def _yukselen(veri: dict) -> Gonderi:
+    tohum = _gun_sayisi(veri["date"])
+    kurgu = Kurgu()
+
+    kanca = _sec(
+        [
+            "Güneş burcun sana hiç uymuyorsa sorun sende değil.",
+            "Burcunu söylediğinde insanlar şaşırıyorsa sebebi bu olabilir.",
+            "Çoğu kişi kendini yanlış burçta arıyor.",
+        ],
+        tohum,
+    )
+    kurgu.anlat(kanca, tur=KANCA, gorsel="enerji", rozet="YÜKSELEN")
+    kurgu.anlat(
+        "Çünkü insanların sende ilk gördüğü şey güneş burcun değil, yükselenin.",
+        tur=MERAK,
+        gorsel="cark",
+        rozet="NEDEN",
+    )
+    kurgu.anlat(
+        "Güneş burcun doğum tarihinden çıkıyor; yükselenin ise doğum saatinden "
+        "ve her iki saatte bir değişiyor.",
+        tur=BILGI,
+        gorsel="takimyildizi",
+        rozet="FARK",
+    )
+    kurgu.anlat(
+        "Yani aynı gün doğan iki kişi, saatleri farklıysa dışarıdan bambaşka görünebilir.",
+        tur=ACIKLAMA,
+        gorsel="cark",
+        rozet="SONUÇ",
+    )
+    kurgu.anlat(
+        "Doğum saatinin dört dakika şaşması bile yükseleni bir derece kaydırıyor.",
+        tur=SONUC,
+        gorsel="sayi",
+        sayi="4dk",
+        rozet="DİKKAT",
+        vurgular=("dört",),
+    )
+    kurgu.anlat(
+        _sec(CAGRILAR["rising"], tohum) + " " + _sec(YORUM_SORULARI, tohum + 1),
+        tur=CAGRI,
+        gorsel="enerji",
+        rozet="ASTROVA",
+    )
+
+    return Gonderi(
+        format="yukselen",
+        tarih=veri["date"],
+        sahneler=kurgu.sahneler,
+        konu="yukselen",
+        baslik="Yükselen burç",
+        kategori="bilgi",
+        aciklama=(
+            f"{kanca}\n\n"
+            "Güneş burcu doğum tarihinden çıkar; yükselen doğum saatinden ve her iki "
+            "saatte bir değişir. Aynı gün doğan iki kişi, saatleri farklıysa dışarıdan "
+            "bambaşka görünebilir.\n\n"
+            "Yükselen, insanların seni ilk gördüğünde gördüğü şey — haritanın da "
+            "başlangıç noktası. Doğum saatinin dört dakika şaşması yükseleni bir derece "
+            "kaydırır, o yüzden kimlikteki saati kullan.\n\n"
+            + _sec(YORUM_SORULARI, tohum + 1)
+            + "\n\n⬆️ astro-va.com — ücretsiz yükselen burç hesaplama"
+        ),
+        etiketler=_etiketler("bilgi", []),
+        hedef=veri["links"]["rising"],
+    )
+
+
 def _dogum_haritasi(veri: dict) -> Gonderi:
-    sahneler = [
-        Sahne(
-            konusma="Güneş burcun, doğum haritanın sadece onda biri. Gerisini kimse söylemiyor.",
-            baslik="DOĞUM HARİTASI",
-            buyuk="10 gezegen, 1 tanesi",
-        ),
-        Sahne(
-            konusma=(
-                "Ay burcun neye ihtiyaç duyduğunu, Merkür nasıl anlattığını, "
-                "Venüs nasıl sevdiğini, Mars neye kızdığını gösteriyor."
-            ),
-            baslik="NE GÖSTERİR",
-        ),
-        Sahne(
-            konusma=(
-                "Bir de evler var. Burç nasıl davrandığını söylüyor, ev hayatının neresinde."
-            ),
-            baslik="EVLER",
-            buyuk="Burç: nasıl · Ev: nerede",
-        ),
-        Sahne(
-            konusma=(
-                "Hepsi ücretsiz hesaplanıyor. Üyelik yok, kesilmiş bölüm yok. "
-                "Tarihin, saatin ve şehrin yeterli."
-            ),
-            baslik="ÜCRETSİZ",
-        ),
-        Sahne(
-            konusma="Link profilde. " + YORUM_SORUSU,
-            baslik="HESAPLA",
-            buyuk="Link profilde",
-        ),
-    ]
+    tohum = _gun_sayisi(veri["date"])
+    kurgu = Kurgu()
+
+    kanca = _sec(
+        [
+            "Güneş burcun, doğum haritanın sadece onda biri.",
+            "Burcunu biliyorsun ama haritanın dokuz parçasını kimse söylemiyor.",
+            "Astrolojide en çok bilinen şey, en az bilgi veren şey.",
+        ],
+        tohum,
+    )
+    kurgu.anlat(kanca, tur=KANCA, gorsel="takimyildizi", rozet="DOĞUM HARİTASI")
+    kurgu.anlat(
+        "Haritanda on gezegen var ve güneş onlardan yalnızca biri.",
+        tur=MERAK,
+        gorsel="sayi",
+        sayi="10",
+        rozet="GEZEGEN",
+        vurgular=("on",),
+    )
+    kurgu.anlat(
+        "Ay burcun neye ihtiyaç duyduğunu, Merkür nasıl anlattığını, "
+        "Venüs nasıl sevdiğini gösteriyor.",
+        tur=BILGI,
+        gorsel="cark",
+        rozet="NE ANLATIR",
+    )
+    kurgu.anlat(
+        "Bir de evler var: burç nasıl davrandığını söylüyor, ev ise hayatının neresinde.",
+        tur=ACIKLAMA,
+        gorsel="takimyildizi",
+        rozet="EVLER",
+    )
+    kurgu.anlat(
+        "Hepsi doğum tarihin, saatin ve şehrinle hesaplanıyor.",
+        tur=SONUC,
+        gorsel="enerji",
+        rozet="NASIL",
+    )
+    kurgu.anlat(
+        _sec(CAGRILAR["natal"], tohum) + " " + _sec(YORUM_SORULARI, tohum),
+        tur=CAGRI,
+        gorsel="cark",
+        rozet="ASTROVA",
+    )
 
     return Gonderi(
         format="dogum_haritasi",
         tarih=veri["date"],
-        sahneler=sahneler,
-        aciklama=_aciklama(
-            "Güneş burcun, doğum haritanın sadece onda biri.",
+        sahneler=kurgu.sahneler,
+        konu="natal",
+        baslik="Doğum haritası",
+        kategori="bilgi",
+        aciklama=(
+            f"{kanca}\n\n"
             "Ay burcun neye ihtiyaç duyduğunu, Merkür nasıl anlattığını, Venüs nasıl "
             "sevdiğini, Mars neye kızdığını gösterir. Bir de evler var: burç nasıl "
             "davrandığını, ev hayatının neresinde davrandığını söyler.\n\n"
             "Hepsi ücretsiz hesaplanıyor — üyelik yok, kesilmiş bölüm yok. Doğum "
-            "tarihin, saatin ve şehrin yeterli.",
-            "🌙 astro-va.com — ücretsiz doğum haritası",
+            "tarihin, saatin ve şehrin yeterli.\n\n"
+            + _sec(YORUM_SORULARI, tohum)
+            + "\n\n🌙 astro-va.com — ücretsiz doğum haritası"
         ),
-        etiketler=ORTAK_ETIKETLER
-        + ["doğumharitası", "doğumharitasıhesaplama", "astrolojihesaplama"],
+        etiketler=_etiketler("bilgi", []),
         hedef=veri["links"]["natal"],
     )
+
+
+# ── Etiketler ───────────────────────────────────────────────
+
+# Etiketler katman katman seçiliyor: marka, konu, burç ve keşif. Her videoya
+# aynı otuz etiketi yapıştırmak bugün erişim getirmiyor, tekrar sinyali
+# veriyor — Instagram konuyu zaten metinden çıkarıyor.
+ETIKET_MARKA = ["astrova"]
+ETIKET_GENEL = ["astroloji", "burçlar"]
+ETIKET_KONU = {
+    "iliski": ["burçuyumu", "sinastri", "ilişkiastrolojisi"],
+    "gunluk": ["günlükburç", "burçyorumları", "günlükastroloji"],
+    "bilgi": ["doğumharitası", "yükselenburç", "astrolojibilgi"],
+}
+ETIKET_KESIF = ["keşfet", "astrolojitürkiye", "burçözellikleri"]
+
+
+def _etiketler(kategori: str, burclar: list[str]) -> list[str]:
+    """Kategoriye ve videoda geçen burçlara göre etiket seti.
+
+    Her videoda aynı liste çıkmıyor: burçlar değiştikçe set de değişiyor ve
+    keşif etiketlerinden yalnızca ikisi alınıyor.
+    """
+    etiketler = list(ETIKET_MARKA) + list(ETIKET_GENEL)
+    etiketler += ETIKET_KONU.get(kategori, ETIKET_KONU["gunluk"])[:2]
+    for ad in burclar[:2]:
+        etiket = BURC_ETIKETI.get(ad)
+        if etiket and etiket not in etiketler:
+            etiketler.append(etiket)
+    tohum = len(burclar) + len(kategori)
+    etiketler.append(ETIKET_KESIF[tohum % len(ETIKET_KESIF)])
+    etiketler.append(ETIKET_KESIF[(tohum + 1) % len(ETIKET_KESIF)])
+    return etiketler
 
 
 URETICILER = {
@@ -402,9 +680,9 @@ URETICILER = {
     "dogum_haritasi": _dogum_haritasi,
 }
 
-# Günde birden fazla paylaşım yapılırken ikinci gönderi bu sıradan kaydırılarak
-# seçiliyor: aynı gün iki kez aynı formatı paylaşmak hem sıkıcı hem de
-# Instagram tarafında tekrar sinyali.
+# Günün üç paylaşımı bu sıradan seçiliyor. Sıra bilinçli: günlük veri, ilişki
+# ve açıklayıcı bilgi birbirini izliyor, yani aynı gün üç ayrı sebeple
+# gelinmiş oluyor.
 SIRA = ["gunun_burclari", "burc_uyumu", "yukselen", "tek_burc", "dogum_haritasi"]
 
 
@@ -416,4 +694,6 @@ def gunun_gonderisi(
     if not format_zorla and kaydir:
         yer = SIRA.index(secim) if secim in SIRA else 0
         secim = SIRA[(yer + kaydir) % len(SIRA)]
-    return URETICILER.get(secim, _gunun_burclari)(veri)
+    gonderi = URETICILER.get(secim, _gunun_burclari)(veri)
+    gonderi.sahne_metinleri = [s.konusma for s in gonderi.sahneler]
+    return gonderi

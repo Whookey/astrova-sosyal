@@ -1,347 +1,259 @@
-"""Kare kare animasyon.
+"""Kare kare kurgu: arka plan, sahne görseli, rozet ve altyazı bir arada.
 
-Önceki hâl sabit bir karta yavaş bir kırpma hareketi ekliyordu. O animasyon
-değil; izleyici ilk saniyede hareketsiz bir yazı görüp kaydırıyor. Burada her
-kare ayrı çiziliyor ve ekranda sürekli bir şey oluyor:
+Karenin bölünmesi bilinçli ve videonun tamamında sabit:
 
-  · Yazı sesin peşinden gidiyor — konuşulan kelime o anda vurgulanıyor.
-    Reels izleyicilerinin çoğu sesi kapalı başlatıyor; senkron altyazı, sesi
-    açmadan da videoyu takip edilebilir kılan tek şey.
-  · Sahne başlarken içerik aşağıdan yükselerek ve açılarak giriyor.
-  · Arkada yavaş dönen bir burç çemberi, sürüklenen bir ışık ve kayan
-    yıldızlar var: kare hiçbir an tamamen durmuyor.
+    üst şerit    ilerleme çubuğu, marka, adres
+    orta alan    sahnenin görseli — burç sembolleri, çark, puan halkası
+    alt şerit    altyazı
 
-Kareler diske yazılmıyor, ham piksel olarak ffmpeg'e boru üzerinden
-veriliyor — kırk beş saniyelik bir video 1350 kare eder ve bunları PNG olarak
-yazmak birkaç gigabayt ve dakikalarca disk işi demek.
+Sabit olması hikâyeyi taşıyor: göz her sahnede aynı yerde arıyor, kompozisyon
+değişmiyor, değişen şey içerik oluyor. Önceki hâlde altyazı karenin ortasında
+duruyordu ve görselle aynı alanı paylaşıyordu; ikisi de okunmuyordu.
 
-Hız burada bir tasarım kısıtı. Her karede yeniden çizilen şey ucuz olanlar
-(yıldızlar, çember, çubuk); yazı gibi pahalı olanlar sahne başında bir kez
-çizilip saklanıyor ve karede yalnızca yapıştırılıyor.
+Altyazı Instagram'ın güvenli alanının içinde: alttan 430 piksel açıklama, ses
+adı ve düğmelerin; sağdan 176 piksel beğen/yorum/paylaş sütununun. Bu
+alanlara giren yazı telefonda hiç görünmüyor.
+
+Vurgu **sakin**: konuşulan kelime beyazdan neon camgöbeğine dönüyor, o kadar.
+Sıçrayan, büyüyüp küçülen, dönen yazı bir dönem trend oldu ve bugün ucuz
+duruyor; profesyonel altyazının işi okunmak, gösteri yapmak değil.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from .ayar import ALTIN, ARKA, ARKA_ACIK, FONTLAR, GENISLIK, KARE_HIZI, METIN, METIN_SOLUK, MOR, MOR_ACIK, YUKSEKLIK
+from .altyazi import bolumle, satirlara_bol
+from .arkaplan import Arkaplan
+from .ayar import (
+    ALTIN,
+    ARKA,
+    FONTLAR,
+    GENISLIK,
+    KARE_HIZI,
+    METIN,
+    NEON_CAM,
+    NEON_MOR,
+    YUKSEKLIK,
+)
+from .cizim import alfa_yapistir, karistir, yumusak_gecis, yumusat
 from .icerik import Sahne
+from .sahne_gorsel import SahneGorseli
 from .seslendirme import Seslendirme
 
 KALIN = FONTLAR / "PTSans-Bold.ttf"
-DUZ = FONTLAR / "PTSans-Regular.ttf"
 
-# Reels arayüzü alttan ~420 px (açıklama, ses adı, düğmeler) ve sağdan ~150 px
-# kaplıyor. Yazı bu alanların dışında kalmak zorunda.
+# Instagram güvenli alanı.
 KENAR = 96
-GUVENLI_UST = 250
-GUVENLI_ALT = 430
-YAZI_GENISLIGI = GENISLIK - KENAR * 2 - 60
+SAG_PAY = 176
+YAZI_GENISLIGI = GENISLIK - KENAR - SAG_PAY
 
-# Sahne geçişi: içerik bu süre boyunca yükselerek ve açılarak giriyor.
-GIRIS_SN = 0.32
+# Altyazı bloğunun alt kenarı. Bunun altı Instagram'ın: açıklama, ses adı,
+# düğmeler. Blok buradan yukarı doğru büyüyor.
+ALTYAZI_TABAN = YUKSEKLIK - 452
+ALTYAZI_PUNTO = 80
+SATIR_ARALIGI = 100
+
+# Kelime resminin çevresindeki boşluk: parıltı ve gölgenin sönümleneceği yer.
+PARILTI_PAYI = 30
+
+# Sahne geçişi ve öbek geçişi. İkisi de kısa: uzun geçiş, otuz saniyelik bir
+# videoda toplamda saniyeler yiyor ve video yavaş hissettiriyor.
+GIRIS_SN = 0.34
+OBEK_GIRIS_SN = 0.14
 # Sahneler arası nefes payı. Sesler dip dibe eklendiğinde anlatım robot gibi
 # çıkıyor ve sahne değiştiği de anlaşılmıyor.
-BOSLUK_SN = 0.18
+BOSLUK_SN = 0.16
 # Son sahne bittikten sonra kalan kuyruk: video sesle aynı anda kesilince
-# izleyici son cümleyi okuyamıyor.
-KUYRUK_SN = 0.45
+# izleyici son cümleyi okuyamıyor ve çağrı havada kalıyor.
+KUYRUK_SN = 0.60
+
+# Vurgunun kelimeye girip çıkma süreleri.
+VURGU_GIRIS = 0.08
+VURGU_CIKIS = 0.18
 
 
-def _font(yol: Path, boyut: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(yol), boyut)
+def _font(boyut: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(KALIN), boyut)
 
 
-def _yumusat(x: float) -> float:
-    """Kübik yavaşlama. Doğrusal giriş mekanik duruyor, bu yaylanıyor."""
-    x = max(0.0, min(1.0, x))
-    return 1 - (1 - x) ** 3
+def _yazi_sprite(
+    metin: str,
+    yazi: ImageFont.FreeTypeFont,
+    renk: tuple[int, int, int],
+    parilti: tuple[int, int, int] | None = None,
+    parilti_gucu: float = 1.0,
+) -> Image.Image:
+    """Bir kelimeyi kendi küçük resmine çizer.
 
+    Dikey hizalama `anchor="la"` ile: mürekkep kutusuna göre hizalansaydı "ağ"
+    ile "ilk" aynı satırda farklı yüksekliklerde dururdu.
 
-# ── Değişmeyen katmanlar ────────────────────────────────────
-
-
-def _arkaplan() -> Image.Image:
-    """Videonun tamamı boyunca değişmeyen zemin: dikey geçiş."""
-    tuval = Image.new("RGB", (GENISLIK, YUKSEKLIK), ARKA)
-    cizim = ImageDraw.Draw(tuval)
-    for y in range(YUKSEKLIK):
-        oran = y / YUKSEKLIK
-        egri = max(0.0, min(1.0, 1 - abs(oran - 0.40) * 1.75))
-        renk = tuple(int(ARKA[i] + (ARKA_ACIK[i] - ARKA[i]) * egri) for i in range(3))
-        cizim.line([(0, y), (GENISLIK, y)], fill=renk)
-    return tuval
-
-
-def _isik(yaricap: int = 430) -> Image.Image:
-    """Sürüklenen mor ışık. Bir kez çizilip her karede taşınıyor.
-
-    Daire tuvalin tamamını doldurmuyor: bulanıklaştırmanın sönümlenecek yere
-    ihtiyacı var. Kenara dayanan bir daire bulanıklaştırıldığında kenarda
-    alfa yüksek kalıyor ve ekranda yumuşak bir ışık değil keskin kenarlı bir
-    kare görünüyor.
+    Gölge her zaman var — kelime arkasındaki sembolün ya da bulutsunun üstüne
+    denk geldiğinde gölgesiz okunmuyor.
     """
-    kenar = yaricap * 2
-    pay = int(yaricap * 0.42)
-    katman = Image.new("L", (kenar, kenar), 0)
-    ImageDraw.Draw(katman).ellipse([(pay, pay), (kenar - pay, kenar - pay)], fill=225)
-    katman = katman.filter(ImageFilter.GaussianBlur(pay * 0.62))
+    genislik = int(yazi.getlength(metin))
+    cikinti, dip = yazi.getmetrics()
+    yukseklik = cikinti + dip
 
-    renkli = Image.new("RGBA", (kenar, kenar), (92, 66, 200, 0))
-    renkli.putalpha(katman)
-    return renkli
+    sprite = Image.new(
+        "RGBA", (genislik + PARILTI_PAYI * 2, yukseklik + PARILTI_PAYI * 2), (0, 0, 0, 0)
+    )
 
-
-def _yildizlar() -> list[tuple[int, int, int, int, float]]:
-    """Sabit dağılım: her çalıştırma aynı gökyüzü."""
-    yildizlar = []
-    x, y = 7919, 104729
-    for i in range(70):
-        x = (x * 1103515245 + 12345) % 2147483648
-        y = (y * 1103515245 + 54321) % 2147483648
-        yildizlar.append(
-            (
-                x % GENISLIK,
-                y % YUKSEKLIK,
-                1 + (i % 3),
-                90 + (i * 23) % 140,
-                # Farklı hızlar derinlik hissi veriyor; hepsi aynı hızda
-                # kaydığında gökyüzü tek parça bir doku gibi duruyor.
-                6 + (i % 5) * 4,
-            )
+    if parilti:
+        maske = Image.new("L", sprite.size, 0)
+        ImageDraw.Draw(maske).text(
+            (PARILTI_PAYI, PARILTI_PAYI),
+            metin,
+            font=yazi,
+            fill=int(210 * parilti_gucu),
+            anchor="la",
         )
-    return yildizlar
+        maske = maske.filter(ImageFilter.GaussianBlur(12))
+        katman = Image.new("RGBA", sprite.size, parilti + (0,))
+        katman.putalpha(maske)
+        sprite.alpha_composite(katman)
 
-
-# ── Sahnenin önceden çizilmiş yazıları ──────────────────────
-
-
-def _satirlara_bol(
-    cizim: ImageDraw.ImageDraw, kelimeler: list[str], yazi: ImageFont.FreeTypeFont, genislik: int
-) -> list[list[int]]:
-    """Kelime indekslerini satırlara böler."""
-    satirlar: list[list[int]] = [[]]
-    for i, kelime in enumerate(kelimeler):
-        deneme = " ".join(kelimeler[j] for j in satirlar[-1] + [i])
-        if satirlar[-1] and cizim.textbbox((0, 0), deneme, font=yazi)[2] > genislik:
-            satirlar.append([i])
-        else:
-            satirlar[-1].append(i)
-    return satirlar
-
-
-def _obek_sinirlari(kelimeler: list[str]) -> list[tuple[int, int]]:
-    """Kelimeleri ekranda birlikte duracak öbeklere böler.
-
-    Üçer kelime sayarak bölmek cümleyi ortasından kesiyordu: "uyumlu mu? /
-    Herkesin" gibi bir öbek göze yarım bir düşünce gibi geliyor ve okunmuyor.
-    Noktalama bir öbeği erken kapatıyor — nokta, soru ve virgül, konuşmada da
-    zaten duraklanan yerler.
-    """
-    sinirlar: list[tuple[int, int]] = []
-    bas = 0
-    for i, kelime in enumerate(kelimeler):
-        boy = i - bas + 1
-        son = i == len(kelimeler) - 1
-        duraklama = kelime.rstrip().endswith((".", "!", "?", ",", ":", ";", "…"))
-        # Tek kelimelik bir öbek ekranda yalnız kalıyor: virgülde ancak
-        # ikinci kelimeden sonra bölünüyor.
-        if son or boy >= 3 or (duraklama and boy >= 2):
-            sinirlar.append((bas, boy))
-            bas = i + 1
-    return sinirlar
+    cizim = ImageDraw.Draw(sprite)
+    cizim.text(
+        (PARILTI_PAYI + 3, PARILTI_PAYI + 4), metin, font=yazi, fill=(3, 2, 12, 215), anchor="la"
+    )
+    cizim.text((PARILTI_PAYI, PARILTI_PAYI), metin, font=yazi, fill=renk, anchor="la")
+    return sprite
 
 
 @dataclass
-class Parca:
-    """Ekranda birlikte duran bir kelime öbeği ve her kelime için hazır kare."""
+class AltyaziKelime:
+    """Altyazıdaki tek kelime: iki hâli, yeri ve konuşulduğu an."""
 
-    ilk: int
-    son: int
-    kareler: list[Image.Image]
+    sade: Image.Image
+    vurgu: Image.Image
+    x: int
+    y: int
+    bas: float
+    bit: float
+
+
+@dataclass
+class AltyaziBolumu:
+    """Ekranda bir anda duran öbek."""
+
+    kelimeler: list[AltyaziKelime]
     yukseklik: int
+    bas: float
+    bit: float
+    # Öbeğin düz metni: SRT dosyası ve denetim için.
+    yazi: str = ""
 
 
 class SahneGorunumu:
-    """Bir sahnenin bütün pahalı çizimleri, bir kez yapılmış hâliyle."""
+    """Bir sahnenin pahalı çizimleri, bir kez yapılmış hâliyle."""
 
-    def __init__(self, sahne: Sahne, ses: Seslendirme, olcu: ImageDraw.ImageDraw):
+    def __init__(self, sahne: Sahne, ses: Seslendirme, yazi: ImageFont.FreeTypeFont):
         self.sahne = sahne
         self.ses = ses
-        self.rozet = self._rozet(sahne.baslik) if sahne.baslik else None
-        self.buyuk = self._buyuk(sahne.buyuk) if sahne.buyuk else None
-        self.parcalar = self._parcalar(olcu)
+        self.rozet = self._rozet(sahne.rozet) if sahne.rozet else None
+        self.bolumler = self._bolumler(yazi)
 
     # -- rozet --------------------------------------------------
     def _rozet(self, metin: str) -> Image.Image:
-        yazi = _font(KALIN, 34)
+        """Sahnenin üstündeki etiket: neon çerçeveli hap.
+
+        Sesi kapalı izleyen için sahnenin ne hakkında olduğunu tek kelimede
+        söyleyen şey bu; altyazıdan önce okunuyor.
+        """
+        yazi = _font(36)
         olcu = ImageDraw.Draw(Image.new("RGB", (1, 1)))
         kutu = olcu.textbbox((0, 0), metin, font=yazi)
-        g, h = kutu[2] - kutu[0] + 60, kutu[3] - kutu[1] + 38
-        katman = Image.new("RGBA", (g, h), (0, 0, 0, 0))
+        g, h = kutu[2] - kutu[0] + 68, kutu[3] - kutu[1] + 42
+
+        pay = 20
+        katman = Image.new("RGBA", (g + pay * 2, h + pay * 2), (0, 0, 0, 0))
+
+        maske = Image.new("L", katman.size, 0)
+        ImageDraw.Draw(maske).rounded_rectangle(
+            [(pay, pay), (pay + g - 1, pay + h - 1)], radius=h // 2, outline=170, width=4
+        )
+        maske = maske.filter(ImageFilter.GaussianBlur(7))
+        parilti = Image.new("RGBA", katman.size, NEON_MOR + (0,))
+        parilti.putalpha(maske)
+        katman.alpha_composite(parilti)
+
         cizim = ImageDraw.Draw(katman)
         cizim.rounded_rectangle(
-            [(0, 0), (g - 1, h - 1)], radius=h // 2, fill=(44, 34, 92, 235), outline=MOR, width=2
-        )
-        cizim.text((30, 15), metin, font=yazi, fill=MOR_ACIK)
-        return katman
-
-    # -- büyük başlık -------------------------------------------
-    def _buyuk(self, metin: str) -> Image.Image:
-        boyut = 118
-        yazi = _font(KALIN, boyut)
-        olcu = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-        satirlar = self._sar(olcu, metin, yazi)
-        while len(satirlar) > 3 and boyut > 74:
-            boyut -= 8
-            yazi = _font(KALIN, boyut)
-            satirlar = self._sar(olcu, metin, yazi)
-
-        aralik = int(boyut * 1.16)
-        katman = Image.new("RGBA", (YAZI_GENISLIGI, aralik * len(satirlar) + 20), (0, 0, 0, 0))
-        cizim = ImageDraw.Draw(katman)
-        for i, satir in enumerate(satirlar):
-            cizim.text((0, i * aralik), satir, font=yazi, fill=METIN)
-        return katman
-
-    @staticmethod
-    def _sar(cizim: ImageDraw.ImageDraw, metin: str, yazi: ImageFont.FreeTypeFont) -> list[str]:
-        satirlar: list[str] = []
-        simdiki = ""
-        for kelime in metin.split():
-            deneme = f"{simdiki} {kelime}".strip()
-            if simdiki and cizim.textbbox((0, 0), deneme, font=yazi)[2] > YAZI_GENISLIGI:
-                satirlar.append(simdiki)
-                simdiki = kelime
-            else:
-                simdiki = deneme
-        if simdiki:
-            satirlar.append(simdiki)
-        return satirlar
-
-    # -- altyazı parçaları --------------------------------------
-    def _parcalar(self, olcu: ImageDraw.ImageDraw) -> list[Parca]:
-        """Altyazıyı üçer kelimelik öbeklere böler ve her kelime için kare çizer.
-
-        Üçer kelime bilinçli: cümlenin tamamı ekranda dururken göz nereye
-        bakacağını bilmiyor ve vurgu kayboluyor. Az kelime, büyük punto ve
-        sık değişim, sesi kapalı izleyeni de içeride tutuyor.
-        """
-        kelimeler = [k for k, _, _ in self.ses.kelimeler]
-        if not kelimeler:
-            return []
-
-        yazi = _font(KALIN, 98)
-        vurgu_yazi = _font(KALIN, 98)
-        parcalar: list[Parca] = []
-
-        for bas, boy in _obek_sinirlari(kelimeler):
-            grup = kelimeler[bas : bas + boy]
-            satirlar = _satirlara_bol(olcu, grup, yazi, YAZI_GENISLIGI)
-            aralik = 112
-            yukseklik = aralik * len(satirlar) + 24
-
-            kareler: list[Image.Image] = []
-            for aktif in range(len(grup)):
-                katman = Image.new("RGBA", (YAZI_GENISLIGI, yukseklik), (0, 0, 0, 0))
-                cizim = ImageDraw.Draw(katman)
-                for satir_no, satir in enumerate(satirlar):
-                    # Satır ortalanıyor: sola dayalı kısa öbekler ekranın
-                    # solunda dengesiz duruyor.
-                    genislik = olcu.textbbox(
-                        (0, 0), " ".join(grup[i] for i in satir), font=yazi
-                    )[2]
-                    x = (YAZI_GENISLIGI - genislik) // 2
-                    y = satir_no * aralik
-                    for i in satir:
-                        renk = ALTIN if i == aktif else METIN
-                        kullanilan = vurgu_yazi if i == aktif else yazi
-                        # Gölge önce: arkadaki yıldızların ya da ışığın üstüne
-                        # denk gelen bir kelime gölgesiz okunmuyor ve video
-                        # telefonda bulanık görünüyor.
-                        cizim.text((x + 3, y + 4), grup[i], font=kullanilan, fill=(6, 5, 16, 190))
-                        cizim.text((x, y), grup[i], font=kullanilan, fill=renk)
-                        x += olcu.textbbox((0, 0), grup[i] + " ", font=yazi)[2]
-                kareler.append(katman)
-
-            parcalar.append(Parca(bas, bas + len(grup) - 1, kareler, yukseklik))
-
-        return parcalar
-
-    @property
-    def altyazi_yuvasi(self) -> int:
-        """Altyazıya ayrılan sabit yükseklik.
-
-        Öbekten öbeğe satır sayısı değişiyor. Blok gerçek yüksekliğe göre
-        ortalansaydı yazı her üç kelimede bir yukarı aşağı zıplardı; yuva
-        sabit olunca sahne boyunca aynı hatta duruyor.
-        """
-        return max((p.yukseklik for p in self.parcalar), default=0)
-
-    @property
-    def blok_yuksekligi(self) -> int:
-        yukseklik = self.altyazi_yuvasi
-        if self.rozet:
-            yukseklik += self.rozet.height + 46
-        if self.buyuk:
-            yukseklik += self.buyuk.height + 44
-        return yukseklik
-
-    def aktif_parca(self, yerel: float) -> tuple[Parca, int] | None:
-        """O anda konuşulan kelimenin öbeği ve öbek içindeki sırası."""
-        if not self.parcalar:
-            return None
-
-        sira = 0
-        for i, (_, bas, bit) in enumerate(self.ses.kelimeler):
-            if yerel >= bas:
-                sira = i
-            if yerel < bit:
-                break
-
-        for parca in self.parcalar:
-            if parca.ilk <= sira <= parca.son:
-                return parca, sira - parca.ilk
-        son = self.parcalar[-1]
-        return son, len(son.kareler) - 1
-
-
-# ── Kare üretimi ────────────────────────────────────────────
-
-
-def _alfa_yapistir(zemin: Image.Image, katman: Image.Image, konum: tuple[int, int], k: float) -> None:
-    """Katmanı `k` saydamlıkla yapıştırır (k=1 tam görünür)."""
-    if k <= 0.01:
-        return
-    if k >= 0.99:
-        zemin.paste(katman, konum, katman)
-        return
-    maske = katman.getchannel("A").point(lambda v, k=k: int(v * k))
-    zemin.paste(katman, konum, maske)
-
-
-def _cember(cizim: ImageDraw.ImageDraw, merkez: tuple[int, int], yaricap: int, aci: float) -> None:
-    """Yavaş dönen burç çemberi — arkada duran tek tematik hareket."""
-    x, y = merkez
-    cizim.ellipse(
-        [(x - yaricap, y - yaricap), (x + yaricap, y + yaricap)], outline=(58, 48, 112), width=2
-    )
-    ic = int(yaricap * 0.86)
-    cizim.ellipse([(x - ic, y - ic), (x + ic, y + ic)], outline=(44, 36, 88), width=1)
-
-    for i in range(12):
-        t = aci + i * math.pi / 6
-        cizim.line(
-            [
-                (x + math.cos(t) * ic, y + math.sin(t) * ic),
-                (x + math.cos(t) * yaricap, y + math.sin(t) * yaricap),
-            ],
-            fill=(72, 60, 136),
+            [(pay, pay), (pay + g - 1, pay + h - 1)],
+            radius=h // 2,
+            fill=(20, 11, 48, 220),
+            outline=NEON_MOR,
             width=2,
         )
+        cizim.text(
+            (pay + g / 2, pay + h / 2),
+            metin,
+            font=yazi,
+            fill=karistir(METIN, NEON_MOR, 0.30),
+            anchor="mm",
+        )
+        return katman
+
+    # -- altyazı ------------------------------------------------
+    def _bolumler(self, yazi: ImageFont.FreeTypeFont) -> list[AltyaziBolumu]:
+        """Cümleyi anlam öbeklerine böler ve her kelimeyi iki hâliyle çizer."""
+        if not self.ses.kelimeler:
+            return []
+
+        bosluk = yazi.getlength(" ")
+        cikti: list[AltyaziBolumu] = []
+
+        for bolum in bolumle(self.ses.kelimeler):
+            satirlar = satirlara_bol(bolum, yazi.getlength, YAZI_GENISLIGI)
+            kelimeler: list[AltyaziKelime] = []
+
+            for satir_no, satir in enumerate(satirlar):
+                metin = " ".join(bolum.kelimeler[i][0] for i in satir)
+                x = (YAZI_GENISLIGI - yazi.getlength(metin)) / 2
+                for i in satir:
+                    kelime, k_bas, k_bit = bolum.kelimeler[i]
+                    kelimeler.append(
+                        AltyaziKelime(
+                            sade=_yazi_sprite(kelime, yazi, METIN),
+                            vurgu=_yazi_sprite(kelime, yazi, NEON_CAM, NEON_CAM, 0.85),
+                            x=int(x) - PARILTI_PAYI,
+                            y=satir_no * SATIR_ARALIGI - PARILTI_PAYI,
+                            bas=k_bas,
+                            bit=k_bit,
+                        )
+                    )
+                    x += yazi.getlength(kelime) + bosluk
+
+            cikti.append(
+                AltyaziBolumu(
+                    kelimeler=kelimeler,
+                    yukseklik=SATIR_ARALIGI * len(satirlar),
+                    bas=bolum.bas,
+                    bit=bolum.bit,
+                    yazi="\n".join(
+                        " ".join(bolum.kelimeler[i][0] for i in satir) for satir in satirlar
+                    ),
+                )
+            )
+
+        # Öbek, bir sonraki başlayana kadar ekranda kalıyor: aradaki
+        # sessizlikte altyazının kaybolması, videoyu boş gösteriyor.
+        for i in range(len(cikti) - 1):
+            cikti[i].bit = cikti[i + 1].bas
+        return cikti
+
+    def aktif_bolum(self, yerel: float) -> AltyaziBolumu | None:
+        if not self.bolumler:
+            return None
+        secili = self.bolumler[0]
+        for bolum in self.bolumler:
+            if yerel >= bolum.bas - 0.05:
+                secili = bolum
+        return secili
 
 
 class Sahneleyici:
@@ -351,11 +263,12 @@ class Sahneleyici:
         if len(sahneler) != len(sesler):
             raise ValueError("Sahne ve ses sayısı eşleşmiyor.")
 
-        self.zemin = _arkaplan()
-        self.isik = _isik()
-        self.yildizlar = _yildizlar()
-        olcu = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-        self.gorunumler = [SahneGorunumu(s, ses, olcu) for s, ses in zip(sahneler, sesler)]
+        self.sahneler = sahneler
+        self.arkaplan = Arkaplan()
+        self.gorsel = SahneGorseli(_font(148), _font(38))
+
+        yazi = _font(ALTYAZI_PUNTO)
+        self.gorunumler = [SahneGorunumu(s, ses, yazi) for s, ses in zip(sahneler, sesler)]
 
         self.baslangiclar: list[float] = []
         t = 0.0
@@ -364,8 +277,29 @@ class Sahneleyici:
             t += ses.sure + BOSLUK_SN
         self.toplam = t - BOSLUK_SN + KUYRUK_SN
 
-        self.marka = _font(KALIN, 34)
-        self.adres = _font(KALIN, 40)
+        self.marka = _yazi_sprite(
+            "ASTROVA", _font(34), karistir(METIN, NEON_MOR, 0.45), NEON_MOR, 0.6
+        )
+        self.adres = _yazi_sprite("astro-va.com", _font(30), ALTIN, ALTIN, 0.35)
+
+        # Altyazının arkasındaki karartma: sahne görseli parlak olduğunda
+        # beyaz yazı onun üstünde eriyor. Bir kez üretiliyor.
+        self.altyazi_perdesi = self._perde()
+
+    @staticmethod
+    def _perde() -> Image.Image:
+        """Alt şeridi yumuşakça karartan örtü."""
+        yukseklik = 520
+        perde = Image.new("RGBA", (GENISLIK, yukseklik), (4, 3, 14, 0))
+        maske = Image.new("L", (1, yukseklik))
+        pikseller = maske.load()
+        for y in range(yukseklik):
+            v = y / (yukseklik - 1)
+            # Üstte sıfır, ortada en koyu, altta biraz açılıyor: keskin bir
+            # kenar, ekrana yapıştırılmış bir kutu gibi duruyor.
+            pikseller[0, y] = int(min(1.0, yumusak_gecis(min(1.0, v * 1.7))) * 150)
+        perde.putalpha(maske.resize((GENISLIK, yukseklik)))
+        return perde
 
     def _sahne_bul(self, t: float) -> tuple[int, float]:
         sira = 0
@@ -377,93 +311,139 @@ class Sahneleyici:
     def kare(self, t: float) -> Image.Image:
         sira, yerel = self._sahne_bul(t)
         gorunum = self.gorunumler[sira]
-        tuval = self.zemin.copy()
+        sahne = gorunum.sahne
 
-        # Sürüklenen ışık: yavaş, geniş yörünge.
-        ix = int(GENISLIK / 2 + math.sin(t / 5.5) * 220 - self.isik.width / 2)
-        iy = int(YUKSEKLIK * 0.42 + math.cos(t / 7.0) * 260 - self.isik.height / 2)
-        nabiz = 0.72 + 0.18 * math.sin(t / 2.3)
-        _alfa_yapistir(tuval, self.isik, (ix, iy), nabiz)
+        tuval = self.arkaplan.kare(t)
+        self.gorsel.ciz(tuval, sahne, yerel, t)
 
         cizim = ImageDraw.Draw(tuval)
-        _cember(cizim, (GENISLIK // 2, int(YUKSEKLIK * 0.34)), 430, t * 0.06)
+        self._ust_serit(tuval, cizim, t)
 
-        # Kayan yıldızlar: yukarı doğru, farklı hızlarda.
-        for x, y, r, parlaklik, hiz in self.yildizlar:
-            yy = int((y - t * hiz) % YUKSEKLIK)
-            cizim.ellipse(
-                [(x - r, yy - r), (x + r, yy + r)],
-                fill=(parlaklik, parlaklik, min(255, parlaklik + 50)),
-            )
-
-        self._ilerleme(cizim, t)
-        cizim.text((KENAR, 96), "ASTROVA", font=self.marka, fill=MOR_ACIK)
-        cizim.text((KENAR, YUKSEKLIK - 300), "astro-va.com", font=self.adres, fill=ALTIN)
-
-        # Sahne girişi: içerik aşağıdan yükselerek açılıyor.
-        giris = _yumusat(yerel / GIRIS_SN)
-        kaydir = int((1 - giris) * 60)
-
-        # Rozet, başlık ve altyazı tek bir blok olarak güvenli alanın ortasına
-        # oturuyor. Üstten sabit başlandığında kısa sahnelerde ortada koca bir
-        # boşluk kalıyor, uzun sahnelerde de yazı Reels arayüzünün altına
-        # giriyordu.
-        alan = YUKSEKLIK - GUVENLI_ALT - GUVENLI_UST
-        y = GUVENLI_UST + max(0, (alan - gorunum.blok_yuksekligi) // 2)
+        giris = yumusat(yerel / GIRIS_SN)
 
         if gorunum.rozet:
-            _alfa_yapistir(tuval, gorunum.rozet, (KENAR, y + kaydir), giris)
-            y += gorunum.rozet.height + 46
+            # Rozet sahne görselinin üstünde, ortalanmış. Sola dayalı bir
+            # rozet, ortalanmış bir görselle aynı karede dengesiz duruyor.
+            y = 292 + int((1 - giris) * 26)
+            alfa_yapistir(
+                tuval,
+                gorunum.rozet,
+                ((GENISLIK - gorunum.rozet.width) // 2, y),
+                giris,
+            )
 
-        if gorunum.buyuk:
-            _alfa_yapistir(tuval, gorunum.buyuk, (KENAR, y + kaydir), giris)
-            y += gorunum.buyuk.height + 44
-
-        self._altyazi(tuval, gorunum, yerel, giris, kaydir, y)
+        tuval.paste(
+            self.altyazi_perdesi,
+            (0, YUKSEKLIK - self.altyazi_perdesi.height),
+            self.altyazi_perdesi,
+        )
+        self._altyazi(tuval, gorunum, yerel, giris)
         return tuval
 
-    def _ilerleme(self, cizim: ImageDraw.ImageDraw, t: float) -> None:
-        """İnce ilerleme çubuğu: "daha ne kadar var" sorusunun cevabı.
+    def _ust_serit(self, tuval: Image.Image, cizim: ImageDraw.ImageDraw, t: float) -> None:
+        """İlerleme çubuğu, marka ve adres.
 
-        Cevabı göremeyen izleyici kaydırıyor; çubuk tamamlanma oranını ölçülür
-        biçimde yukarı çekiyor.
+        Çubuk "daha ne kadar var" sorusunun cevabı; cevabı göremeyen izleyici
+        kaydırıyor. Adres her karede duruyor: videoyu sessiz izleyip beğenen
+        biri nereye gideceğini altyazıyı beklemeden görüyor.
         """
-        y = 62
+        y = 64
         sol, sag = KENAR, GENISLIK - KENAR
-        cizim.rounded_rectangle([(sol, y), (sag, y + 7)], radius=4, fill=(48, 42, 92))
-        dolu = sol + int((sag - sol) * min(1.0, t / self.toplam))
-        cizim.rounded_rectangle([(sol, y), (max(dolu, sol + 8), y + 7)], radius=4, fill=MOR)
+        cizim.rounded_rectangle(
+            [(sol, y), (sag, y + 7)], radius=4, fill=karistir(ARKA, NEON_MOR, 0.26)
+        )
+        dolu = max(sol + 10, sol + int((sag - sol) * min(1.0, t / self.toplam)))
+        adim = 24
+        for i in range(adim):
+            a = sol + (dolu - sol) * i / adim
+            b = sol + (dolu - sol) * (i + 1) / adim + 1
+            cizim.rectangle([(a, y), (b, y + 7)], fill=karistir(NEON_MOR, NEON_CAM, i / adim))
+
+        alfa_yapistir(tuval, self.marka, (KENAR - PARILTI_PAYI, 108 - PARILTI_PAYI))
+        alfa_yapistir(
+            tuval,
+            self.adres,
+            (GENISLIK - KENAR - self.adres.width + PARILTI_PAYI, 114 - PARILTI_PAYI),
+            0.85,
+        )
 
     def _altyazi(
-        self,
-        tuval: Image.Image,
-        gorunum: SahneGorunumu,
-        yerel: float,
-        giris: float,
-        kaydir: int,
-        ust: int,
+        self, tuval: Image.Image, gorunum: SahneGorunumu, yerel: float, giris: float
     ) -> None:
-        aktif = gorunum.aktif_parca(yerel)
-        if not aktif:
+        bolum = gorunum.aktif_bolum(yerel)
+        if not bolum:
             return
-        parca, i = aktif
 
-        # Yuvanın içinde ortalanıyor: iki satırlık bir öbekle üç satırlık bir
-        # öbek aynı hattı paylaşsın, satır sayısı değişince yazı zıplamasın.
-        y = ust + (gorunum.altyazi_yuvasi - parca.yukseklik) // 2
-        _alfa_yapistir(tuval, parca.kareler[i], (KENAR + 30, y + kaydir), giris)
+        # Blok alt kenardan yukarı doğru büyüyor: iki satırlık bir öbek bir
+        # satırlığın üstüne çıkıyor, altı sabit kalıyor. Alt kenarın sabit
+        # olması, öbek değiştikçe yazının zıplamasını engelliyor.
+        ust = ALTYAZI_TABAN - bolum.yukseklik
+        obek_giris = yumusat((yerel - bolum.bas) / OBEK_GIRIS_SN)
+        kaydir = int((1 - obek_giris) * 18)
+        taban_alfa = giris * (0.2 + 0.8 * obek_giris)
+
+        for kelime in bolum.kelimeler:
+            vurgu = self._vurgu_orani(kelime, yerel)
+            konum = (KENAR + kelime.x, ust + kelime.y + kaydir)
+            alfa_yapistir(tuval, kelime.sade, konum, taban_alfa)
+            if vurgu > 0.02:
+                alfa_yapistir(tuval, kelime.vurgu, konum, taban_alfa * vurgu)
+
+    @staticmethod
+    def _vurgu_orani(kelime: AltyaziKelime, yerel: float) -> float:
+        """Kelimenin o andaki vurgu şiddeti (0 beyaz, 1 tam neon)."""
+        if yerel < kelime.bas:
+            return yumusak_gecis((yerel - (kelime.bas - VURGU_GIRIS)) / VURGU_GIRIS)
+        if yerel <= kelime.bit:
+            return 1.0
+        return 1.0 - yumusak_gecis((yerel - kelime.bit) / VURGU_CIKIS)
 
     def kareler(self):
         """Videonun bütün kareleri, sırayla."""
-        toplam = int(self.toplam * KARE_HIZI)
-        for n in range(toplam):
+        for n in range(int(self.toplam * KARE_HIZI)):
             yield self.kare(n / KARE_HIZI)
 
 
 def kapak_karesi(sahneleyici: Sahneleyici) -> Image.Image:
     """Reels kapağı: akışta ilk görünen kare, tıklamayı bu belirliyor.
 
-    Girişin ortasından alınıyor — sıfırıncı saniyede yazı henüz açılmamış
-    oluyor ve kapak boş çıkıyor.
+    Kanca sahnesinin ortasından alınıyor: sıfırıncı saniyede sahne görseli
+    henüz açılmamış oluyor ve kapak boş çıkıyor. Kancanın ortası hem sembolü
+    hem ilk cümleyi gösteriyor.
     """
-    return sahneleyici.kare(min(1.1, sahneleyici.toplam / 2))
+    ilk = sahneleyici.gorunumler[0]
+    an = 1.4
+    if ilk.bolumler:
+        birinci = ilk.bolumler[0]
+        an = min(birinci.bit - 0.15, birinci.bas + 0.9)
+    return sahneleyici.kare(max(0.7, min(an, sahneleyici.toplam / 2)))
+
+
+def altyazi_srt(sahneleyici: Sahneleyici) -> str:
+    """Altyazıları SRT olarak verir.
+
+    Videoya gömülü altyazı zaten var; bu dosya başka iş için: paylaşımı elle
+    yapmak gerektiğinde, videoyu başka bir yere koyarken ya da metni tekrar
+    kullanırken zamanlamasıyla hazır duruyor. Ayrıca denetim için okunabilir
+    bir kayıt — senkronun kaydığı tek yer bile burada gözle görülüyor.
+    """
+
+    def damga(saniye: float) -> str:
+        saniye = max(0.0, saniye)
+        saat, kalan = divmod(saniye, 3600)
+        dakika, sn = divmod(kalan, 60)
+        return f"{int(saat):02d}:{int(dakika):02d}:{int(sn):02d},{int((sn % 1) * 1000):03d}"
+
+    satirlar: list[str] = []
+    sira = 1
+    for i, gorunum in enumerate(sahneleyici.gorunumler):
+        kaydirma = sahneleyici.baslangiclar[i]
+        for bolum in gorunum.bolumler:
+            satirlar.append(str(sira))
+            satirlar.append(
+                f"{damga(kaydirma + bolum.bas)} --> {damga(kaydirma + bolum.bit)}"
+            )
+            satirlar.append(bolum.yazi)
+            satirlar.append("")
+            sira += 1
+    return "\n".join(satirlar)
