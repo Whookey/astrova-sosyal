@@ -26,23 +26,30 @@ if not exist ".env" (
   echo .env olusturuldu - Supabase ve Instagram bilgilerini gir.
 )
 
-rem Gunde iki paylasim. Ucuncu bir gonderi ayni kitleye ayni gun ucuncu kez
-rem gorunmek demek ve erisimi boluyor; ikisi, yeni bir hesabin duzenli
-rem gorunmesi icin yeterli. Saatler Turkiye'de akisin en kalabalik oldugu iki
-rem aralik disinda kalmayacak sekilde: sabah ve aksam.
-echo Gunluk gorevler kaydediliyor (10:00 ve 20:30)...
+rem Gunde uc paylasim. Bir paylasim gunde bir kez gorunmek demek ve yeni bir
+rem hesabin akista yer tutmasi icin yetmiyor; ucu, ayni kisiye ucuncu kez
+rem gorunmek degil, gunun uc ayri kalabalik saatinde ayri kisilere gorunmek
+rem oluyor. Saatler Turkiye'de akisin doldugu uc aralik: sabah, ogleden sonra
+rem ve aksam.
+rem
+rem Her paylasim sirada farkli bir formata kayiyor (0, 1, 3): ayni gun ayni
+rem formati iki kez paylasmak hem sikici hem Instagram tarafinda tekrar
+rem sinyali.
+echo Gunluk gorevler kaydediliyor (10:00, 15:30, 21:00)...
 schtasks /Create /F /SC DAILY /ST 10:00 /TN "Astrova Instagram" ^
   /TR "\"%~dp0calistir.bat\"" >nul 2>nul
 set ilk=%errorlevel%
 
-rem Ikinci gonderi sirada iki kaydirilmis formati kullaniyor: ayni gun ayni
-rem formati iki kez paylasmak hem sikici hem tekrar sinyali.
-schtasks /Create /F /SC DAILY /ST 20:30 /TN "Astrova Instagram Aksam" ^
-  /TR "\"%~dp0calistir.bat\" --kaydir 2" >nul 2>nul
+schtasks /Create /F /SC DAILY /ST 15:30 /TN "Astrova Instagram Ogle" ^
+  /TR "\"%~dp0calistir.bat\" --kaydir 1" >nul 2>nul
 set ikinci=%errorlevel%
 
-if %ilk%==0 if %ikinci%==0 (
-  echo Gorevler kaydedildi. Her gun 10:00 ve 20:30'da kendiliginden calisir.
+schtasks /Create /F /SC DAILY /ST 21:00 /TN "Astrova Instagram Aksam" ^
+  /TR "\"%~dp0calistir.bat\" --kaydir 3" >nul 2>nul
+set ucuncu=%errorlevel%
+
+if %ilk%==0 if %ikinci%==0 if %ucuncu%==0 (
+  echo Gorevler kaydedildi. Her gun 10:00, 15:30 ve 21:00'de kendiliginden calisir.
 ) else (
   echo Gorev kaydedilemedi - bu pencereyi yonetici olarak calistir.
 )

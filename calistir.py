@@ -1,10 +1,14 @@
 """Sistemin tek giriş noktası.
 
-    python calistir.py                 bugünün gönderisini üret ve yayınla
+    python calistir.py                 bugünün sıradaki gönderisini üret ve yayınla
+    python calistir.py --hepsi         günün üç Reels'ini birden üret
     python calistir.py --yayinlama     üret, yayınlama (klasöre yaz)
     python calistir.py --format yukselen
     python calistir.py --gun 2026-09-01
     python calistir.py --dogrula       anahtarlar çalışıyor mu, hesap hangisi
+
+Günlük görevler üç ayrı saatte `--kaydir` ile çalışıyor (bkz. kur.bat);
+`--hepsi` elle üretmek ya da bir günü baştan almak için.
 """
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ for akis in (sys.stdout, sys.stderr):
         pass
 
 from sosyal.ayar import ayarlari_oku
-from sosyal.gunluk import uret
+from sosyal.gunluk import gunun_uclusu, uret
 from sosyal.icerik import URETICILER
 from sosyal.instagram import (
     InstagramHatasi,
@@ -39,6 +43,9 @@ def main() -> int:
     )
     ayrıstırıcı.add_argument("--yayinlama", action="store_true", help="Yalnızca üret, paylaşma")
     ayrıstırıcı.add_argument("--dogrula", action="store_true", help="Kurulumu kontrol et")
+    ayrıstırıcı.add_argument(
+        "--hepsi", action="store_true", help="Günün üç Reels'ini birden üret"
+    )
     ayrıstırıcı.add_argument(
         "--kaydir",
         type=int,
@@ -85,6 +92,25 @@ def main() -> int:
                 return 1
         return 0
 
+    if secenekler.hepsi:
+        sonuclar = gunun_uclusu(
+            gun=secenekler.gun,
+            yayinla=not secenekler.yayinlama,
+            ayarlar=ayarlar,
+        )
+        print()
+        basarili = 0
+        for sonuc in sonuclar:
+            durum = "yayınlandı" if sonuc.get("yayinlandi") else (
+                sonuc.get("hata") or sonuc.get("not") or "üretildi"
+            )
+            print(f"Reel {sonuc.get('slot', '?')} · {sonuc.get('format', '?')} — {durum}")
+            if not sonuc.get("hata"):
+                basarili += 1
+        # Üçünden en az biri çıktıysa gün başarılı sayılıyor: kalanın sebebi
+        # klasöründeki log.jsonl dosyasında yazılı.
+        return 0 if basarili else 1
+
     try:
         sonuc = uret(
             gun=secenekler.gun,
@@ -98,9 +124,9 @@ def main() -> int:
         return 1
 
     print()
-    print(f"Video   : {sonuc['video']}")
-    print(f"Süre    : {sonuc['sure_sn']} sn")
-    print(f"Yayın   : {'evet' if sonuc['yayinlandi'] else 'hayır'}")
+    print(f"Video   : {sonuc.get('video', '-')}")
+    print(f"Süre    : {sonuc.get('sure_sn', 0)} sn")
+    print(f"Yayın   : {'evet' if sonuc.get('yayinlandi') else 'hayır'}")
     return 0
 
 
