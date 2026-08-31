@@ -58,19 +58,36 @@ kontrol(
     s.suz("Ateş hızlanmak, toprak sağlamlaştırmak ister.") == "",
 )
 
-# ── SSML ────────────────────────────────────────────────────
+# ── Duraksama ───────────────────────────────────────────────
 
-ssml = metin.ssml_uygula("Tablolar 68 diyor. Ama o puan yetmiyor.")
-kontrol("Cümle arasına es giriyor", "<break" in ssml, ssml)
+durak = metin.duraklama_ekle("Tablolar 68 diyor. Ama o puan yetmiyor.")
+kontrol("Dönüş kelimesinden önce duraksama açılıyor", "diyor…" in durak, durak)
+kontrol("Duraksama etiket üretmiyor", "<" not in durak and "/>" not in durak, durak)
 kontrol(
-    "Etiket altyazıya sızmıyor",
-    metin.ssml_temizle(ssml) == "Tablolar 68 diyor. Ama o puan yetmiyor.",
-    metin.ssml_temizle(ssml),
+    "Tek cümlede duraksama açılmıyor",
+    "…" not in metin.duraklama_ekle("Tek bir cümle var."),
 )
+
+vurgu = metin.vurgu_noktalamasi("Bugün Akrep burcu öne çıkıyor", ["akrep"])
+kontrol("Vurgudan önce virgül var", "Bugün, Akrep" in vurgu, vurgu)
+kontrol("Vurgu etiket üretmiyor", "<" not in vurgu, vurgu)
+
+# Etiket kırıntısı temizligi. Gercekte yasanan sey: ElevenLabs metni
+# normallestirirken `<` isaretini dusuruyor ve geriye okunabilir bir kalinti
+# kaliyor — ses onu okuyor, altyazi da gosteriyordu.
+kirli = 'Bugün break time="0.18s" /> sakin bir gün <break time="0.30s" /> gerçekten'
 kontrol(
-    "Tek cümlede es açılmıyor",
-    "<break" not in metin.ssml_uygula("Tek bir cümle var."),
+    "Başı kesilmiş etiket de temizleniyor",
+    metin.ssml_temizle(kirli) == "Bugün sakin bir gün gerçekten",
+    metin.ssml_temizle(kirli),
 )
+
+from sosyal.seslendirme import _etiket_kirintisi  # noqa: E402
+
+for parca in ("break", "/>", 'time="0.18s"', "0.18s"):
+    kontrol(f"Altyazı süzgeci {parca!r} kırıntısını atıyor", _etiket_kirintisi(parca))
+for saglam in ("Akrep", "18", "saniye", "gün"):
+    kontrol(f"Altyazı süzgeci {saglam!r} kelimesini tutuyor", not _etiket_kirintisi(saglam))
 
 # ── TTS normalizasyonu ──────────────────────────────────────
 

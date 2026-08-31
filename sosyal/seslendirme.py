@@ -17,16 +17,17 @@ arkasında kalıyor ve ikisi de amatör duruyor.
   · edge-tts — ücretsiz; `WordBoundary` olayları kelime kelime zamanlama
     veriyor. Anlatım robotik ama sistem anahtarsız da çalışıyor.
 
-**Duraksama.** ElevenLabs'e giden metne `<break>` etiketleri ekleniyor
-(`metin.ssml_uygula`). Etiketsiz okunan beş cümle tek bir uzun cümle gibi
-duyuluyor: model nefes almıyor, sahne değiştiği anlaşılmıyor ve anlatım
-"okunmuş" duruyor. Vurgulanacak kelimelerin öncesine de çok kısa bir es
-konuyor — ElevenLabs'te `<emphasis>` yok, bir kelimeyi yükseltmenin çalışan
-tek yolu bu.
+**Duraksama.** Noktalamayla yapılıyor (`metin.duraklama_ekle`); metne SSML
+etiketi gönderilmiyor. Bir süre gönderiliyordu ve ElevenLabs onları okuyordu:
+ses "on sekiz saniye" diyor, dönen hizalamada `break` ve `/>` parçaları kelime
+olarak geliyor, altyazı o hizalamadan üretildiği için ekranda da görünüyordu.
+Duraksamasız okunan beş cümle tek bir uzun cümle gibi duyuluyor: model nefes
+almıyor, sahne değiştiği anlaşılmıyor ve anlatım "okunmuş" duruyor. Vurgu için
+kelimenin öncesine virgül konuyor — insan konuşmasında da vurgu, kelimeden
+hemen önce susarak yapılıyor.
 
-Etiketler yazıya karışmıyor: hizalamada `<...>` içine düşen harfler atlanıyor,
-yani altyazıda görünen kelimeler düz metnin kelimeleri. edge-tts SSML kabul
-etmediği için oraya düz metin gidiyor.
+İki motor da aynı metni duyuyor; ayrı hazırlanan iki metin, ElevenLabs'ten
+edge-tts'e düşüldüğünde ritmin de değişmesi demekti.
 
 **Düşme sırası.** ElevenLabs bir sahnede hata verirse önce etiketsiz metinle
 bir kez daha deneniyor; yine olmuyorsa anlatımın tamamı edge-tts ile baştan
@@ -36,6 +37,7 @@ paylaşılabilir değil — ya hepsi biri, ya hepsi öteki.
 from __future__ import annotations
 
 import asyncio
+import re
 import base64
 import json
 import subprocess
@@ -46,7 +48,7 @@ from pathlib import Path
 
 from .ayar import Ayarlar
 from .icerik import Sahne
-from .metin import ssml_temizle, ssml_uygula, vurgu_esi
+from .metin import duraklama_ekle, ssml_temizle, vurgu_noktalamasi
 
 TABAN = "https://api.elevenlabs.io/v1"
 
@@ -123,14 +125,49 @@ def _harflerden_kelimeler(
 
     if simdiki:
         kelimeler.append((simdiki, bas, bit[-1] if bit else bas))
-    return kelimeler
+
+    # Son bir süzgeç: etiket kırıntısı gibi görünen kelimeler atılıyor.
+    #
+    # Yukarıdaki `<` ... `>` atlaması, etiketin tamamı hizalamada göründüğünde
+    # çalışıyor. ElevenLabs metni normalleştirirken `<` işaretini düşürüyor ve
+    # geriye başı kesilmiş bir kalıntı kalıyor: `break`, `time="0.18s"`, `/>`.
+    # Bunlar ekrana kelime olarak çıkıyordu.
+    #
+    # Artık etiket hiç gönderilmiyor, yani bu süzgecin iş görmesi beklenmiyor.
+    # Yine de duruyor: altyazıya sızan bir kırıntının bedeli, gereksiz bir
+    # kontrolün bedelinden çok daha yüksek.
+    return [k for k in kelimeler if not _etiket_kirintisi(k[0])]
+
+
+def _etiket_kirintisi(kelime: str) -> bool:
+    temiz = kelime.strip().lower()
+    if not temiz:
+        return True
+    if temiz in {"break", "/>", ">", "<break", "/"}:
+        return True
+    if temiz.startswith("time=") or temiz.endswith("/>"):
+        return True
+    # `0.18s` — etiketin süresinin tek başına kalmış hâli. Anlatımda ondalıklı
+    # saniye geçmiyor; geçseydi "on sekiz saniye" diye yazılırdı.
+    return bool(re.fullmatch(r"\d+[.,]\d+s", temiz))
 
 
 def _seslendirilecek(sahne: Sahne, ayarlar: Ayarlar) -> str:
-    """ElevenLabs'e gidecek metin: düz cümle + duraksama etiketleri."""
-    if not ayarlar.ssml:
-        return sahne.konusma
-    return ssml_uygula(vurgu_esi(sahne.konusma, list(sahne.vurgular)))
+    """Seslendirmeye gidecek metin.
+
+    Etiket yok. Bir süre `<break time="0.30s" />` gönderiliyordu; ElevenLabs
+    bunu SSML olarak işlemiyor, metin sanıp okuyordu — ses "on sekiz saniye"
+    diyor, dönen hizalamada `break` ve `/>` parçaları kelime olarak geliyor ve
+    altyazı o hizalamadan üretildiği için ekranda da görünüyorlardı.
+
+    Duraksama artık noktalamayla. Son satırdaki temizlik bir güvenlik ağı:
+    metnin içine başka bir yerden etiket kırıntısı sızarsa seslendirmeye
+    ulaşmasın.
+    """
+    if not ayarlar.duraklama:
+        return ssml_temizle(sahne.konusma)
+    hazir = vurgu_noktalamasi(sahne.konusma, list(sahne.vurgular))
+    return ssml_temizle(duraklama_ekle(hazir))
 
 
 def _elevenlabs(metin: str, ayarlar: Ayarlar, hedef: Path) -> Seslendirme:
@@ -238,9 +275,10 @@ def _edge_ile(sahneler: list[Sahne], ayarlar: Ayarlar, klasor: Path) -> list[Ses
     async def tumu() -> None:
         for sira, sahne in enumerate(sahneler):
             hedef = klasor / f"ses-{sira:02d}.mp3"
-            # edge-tts SSML kabul etmiyor: verilen metni kendi kaçırıyor ve
-            # etiketler olduğu gibi okunurdu.
-            duz = ssml_temizle(sahne.konusma)
+            # İki motor da aynı metni duyuyor. Ayrı hazırlanan iki metin,
+            # ElevenLabs'ten edge-tts'e düşüldüğünde anlatımın ritminin de
+            # değişmesi demekti.
+            duz = _seslendirilecek(sahne, ayarlar)
             ses = await _edge(duz, ayarlar, hedef)
             cikti.append(_zamansizsa_dagit(ses, duz))
 
@@ -260,15 +298,9 @@ def sahneleri_seslendir(
     try:
         for sira, sahne in enumerate(sahneler):
             hedef = klasor / f"ses-{sira:02d}.mp3"
-            try:
-                ses = _elevenlabs(_seslendirilecek(sahne, ayarlar), ayarlar, hedef)
-            except SeslendirmeHatasi:
-                # Tek ihtimalli hata: `<break>` desteği. Etiketsiz metinle bir
-                # kez daha deneniyor — sesin tonu düşüyor ama video çıkıyor.
-                if not ayarlar.ssml:
-                    raise
-                print(f"  · ElevenLabs es etiketlerini reddetti, düz metinle yeniden: sahne {sira}")
-                ses = _elevenlabs(sahne.konusma, ayarlar, hedef)
+            # Etiket gönderilmediği için "etiketi reddetti" diye bir hata da
+            # kalmadı; buradaki yeniden deneme dalı onun içindi.
+            ses = _elevenlabs(_seslendirilecek(sahne, ayarlar), ayarlar, hedef)
             cikti.append(_zamansizsa_dagit(ses, sahne.konusma))
     except SeslendirmeHatasi as hata:
         # Yarısı bir sesle, yarısı başka bir sesle olan bir video

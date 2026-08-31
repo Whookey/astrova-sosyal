@@ -102,10 +102,13 @@ class Ayarlar:
     elevenlabs_hiz: float
     elevenlabs_anahtar: str
     elevenlabs_ses: str
-    # Seslendirme metnine duraksama etiketi eklensin mi. Açık olması doğru
-    # olan; kapatma anahtarı, ElevenLabs bir gün `<break>` desteğini
-    # değiştirirse sistemin tek satır ayarla eski hâline dönebilmesi için.
-    ssml: bool
+    # Anlatıma noktalamayla duraksama eklensin mi. Açık olması doğru olan;
+    # kapatma anahtarı, bir gün anlatımın hiç duraksamaması istenirse diye.
+    #
+    # Eskiden bu alan SSML etiketlerini açıp kapatıyordu. Etiket artık hiç
+    # üretilmiyor: ElevenLabs onları SSML olarak işlemiyor, metin sanıp
+    # okuyordu.
+    duraklama: bool
     # Jetonun en son ne zaman alındığı ya da yenilendiği (YYYY-AA-GG).
     # Instagram Login jetonu 60 gün yaşıyor ve yenilenmesi gerekiyor; bu tarih
     # olmadan "yenilenmeli mi" sorusunun cevabı yok ve her çalıştırmada
@@ -157,7 +160,12 @@ def ayarlari_oku() -> Ayarlar:
         # yüzdesiyle aynı işi yapıyor ama ayrı bir alan; ikisi ayrı ayrı
         # verilmezse hangi motor kullanılırsa kullanılsın tempo tutmuyor.
         elevenlabs_hiz=_ondalik(os.environ.get("ELEVENLABS_HIZ", "0.88"), 0.88),
-        ssml=os.environ.get("SSML", "1").strip().lower() not in {"0", "hayir", "hayır", "false"},
+        # Eski ad SSML= idi ve o adla yazılmış .env dosyaları hâlâ var;
+        # ikisi de okunuyor, yenisi önce geliyor.
+        duraklama=(os.environ.get("DURAKLAMA") or os.environ.get("SSML") or "1")
+        .strip()
+        .lower()
+        not in {"0", "hayir", "hayır", "false"},
         instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )
 

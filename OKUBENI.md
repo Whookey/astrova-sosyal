@@ -90,16 +90,24 @@ altyazı ona kilitleniyor. Metne gitmeden önce:
 
 - **Normalizasyon** — kısaltmalar açılıyor, tırnak/tire biçimleri
   tekleştiriliyor, noktalama sonrası boşluk garanti altına alınıyor.
-- **SSML** — cümle aralarına ve dönüş kelimelerinden ("ama", "çünkü") önce
-  `<break>` etiketleri giriyor. Vurgulanacak kelimenin öncesine çok kısa bir
-  es konuyor; ElevenLabs'te `<emphasis>` yok, bir kelimeyi yükseltmenin
-  çalışan tek yolu bu.
+- **Duraksama** — dönüş kelimelerinden ("ama", "çünkü") önce gelen cümlenin
+  sonuna üç nokta, vurgulanacak kelimenin öncesine virgül konuyor. Noktalama,
+  hem ElevenLabs'te hem edge-tts'te duraksama üretiyor ve ekranda da doğru
+  görünüyor.
 
-Etiketler altyazıya sızmıyor: hizalamada `<...>` içine düşen harfler
-atlanıyor.
+**SSML etiketi gönderilmiyor** — bir süre gönderiliyordu ve sorun çıkardı.
+ElevenLabs `<break time="0.18s" />` etiketini SSML olarak işlemiyor, metin
+sanıp okuyor: ses "on sekiz saniye" diyordu. Dönen hizalamada `break`,
+`time="0.18s"` ve `/>` parçaları kelime olarak geliyordu ve altyazı o
+hizalamadan üretildiği için ekranda da görünüyorlardı. Hizalamada `<...>`
+arasını atlayan eski çözüm işe yaramıyordu: ElevenLabs metni normalleştirirken
+`<` işaretini düşürüyor ve atlama hiç tetiklenmiyor.
 
-**Düşme sırası:** ElevenLabs bir sahnede hata verirse önce etiketsiz metinle
-tekrar deneniyor; yine olmuyorsa anlatımın **tamamı** edge-tts ile baştan
+`ssml_temizle` ve altyazı süzgeci yerinde duruyor — etiket artık üretilmese de
+sızan bir kırıntının bedeli gereksiz bir kontrolün bedelinden yüksek.
+
+**Düşme sırası:** ElevenLabs bir sahnede hata verirse anlatımın **tamamı**
+edge-tts ile baştan
 üretiliyor (yarısı bir sesle yarısı başka sesle olan video paylaşılamaz).
 `ELEVENLABS_API_KEY` hiç girilmezse doğrudan edge-tts kullanılıyor: ücretsiz
 ve kelime zamanlaması veriyor, kaybedilen tek şey anlatımın insan gibi
@@ -197,7 +205,7 @@ testler.py        ağa çıkmadan çalışan denetimler
 sosyal/
   ayar.py         yapılandırma, palet, ölçüler
   icerik.py       senaryo motoru: hikâye iskeleti, kancalar, çağrılar
-  metin.py        tekrar süzgeci, TTS normalizasyonu, SSML, senaryo denetimi
+  metin.py        tekrar süzgeci, TTS normalizasyonu, duraksama, senaryo denetimi
   altyazi.py      cümleyi anlam öbeklerine bölme (dinamik programlama)
   burc_simge.py   on iki burç sembolü, vektörden çizilen
   arkaplan.py     koyu neon uzay, paralaks katmanlar

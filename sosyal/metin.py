@@ -21,7 +21,8 @@ değil. Sebebi yön: uzun bir cümlenin içinde kısa bir cümlenin geçmesi kı
 gereksiz yapar, uzunu değil. Bu yüzden önce söylenen kalıyor, sonra gelen
 düşüyor.
 
-**SSML.** ElevenLabs'e giden metne duraksama etiketleri ekleniyor. Modelin
+**Duraksama.** Metne SSML etiketi eklenmiyor — bir zamanlar ekleniyordu ve
+ElevenLabs onları okuyordu. Ayrıntı `duraklama_ekle` içinde. Modelin
 kabul ettiği tek SSML etiketi `<break>`; `<emphasis>` ve `<prosody>` bu uçta
 yok sayılıyor. Vurgu da zaten es ile yapılıyor: bir kelimeden hemen önce gelen
 kısa sessizlik, o kelimeyi yükseltmenin insan konuşmasındaki karşılığı. Cümle
@@ -191,71 +192,76 @@ class TekrarSuzgeci:
 
 # ── SSML ────────────────────────────────────────────────────
 
-# Es süreleri saniye. Uzun es dinleyiciyi kaybediyor, kısası duyulmuyor;
-# sırasıyla vurgu, cümle arası ve dönüş için.
-ES_KISA = 0.18
-ES_ORTA = 0.30
-ES_UZUN = 0.42
-
 # Cümlenin yönünü değiştiren kelimeler. Öncesindeki es, "şimdi tersini
 # söyleyeceğim" demenin sesli hâli ve izleyiciyi cümlede tutuyor.
 DONUS_KELIMELERI = ("ama", "ancak", "fakat", "çünkü", "yani", "oysa", "üstelik")
 
-# Dörtten fazla etiket ElevenLabs'te anlatımın tonunu bozuyor. Sahne başına en
-# fazla üç es: cümle sayısı zaten dördü geçmiyor.
+# Sahne başına en fazla üç duraksama. Cümle sayısı zaten dördü geçmiyor ve her
+# cümle arasında duraksayan bir anlatım tekliyor.
 EN_FAZLA_ES = 3
 
 _ETIKET = re.compile(r"<[^>]*>")
 
+# Başı kesilmiş etiket: `break time="0.18s" />` ya da yalnız `/>`.
+_ETIKET_KIRINTISI = re.compile(
+    r"(?:\bbreak\s+time\s*=\s*\"[^\"]*\"\s*)?/\s*>", re.IGNORECASE
+)
 
-def _es(saniye: float) -> str:
-    return f'<break time="{saniye:.2f}s" />'
 
+def duraklama_ekle(metin: str, en_fazla: int = EN_FAZLA_ES) -> str:
+    """Anlatıma duraksama kazandırır — etiketle değil, noktalamayla.
 
-def ssml_uygula(metin: str, en_fazla_es: int = EN_FAZLA_ES) -> str:
-    """Metne duraksama etiketleri ekler.
+    Bir süre burada `<break time="0.30s" />` etiketleri üretiliyordu.
+    ElevenLabs bunları SSML olarak işlemiyor: metin sanıp okuyor. Ses "on sekiz
+    saniye" diyordu ve dönen hizalamada `break`, `time="0.18s"`, `/>` parçaları
+    kelime olarak geliyordu; altyazı o hizalamadan üretildiği için ekranda da
+    görünüyorlardı.
 
-    Nereye konduğu:
+    Noktalama aynı işi yapıyor ve üç yerde birden doğru çalışıyor: ElevenLabs
+    duraksıyor, edge-tts duraksıyor, ekranda da doğru görünüyor — üç nokta
+    zaten bir duraklamanın yazılı hâli.
 
-      · Cümle aralarına — sahne içindeki iki ayrı düşüncenin arasına.
-      · Dönüş kelimelerinden ("ama", "çünkü") önce daha uzun bir es; oradaki
-        duraksama cümlenin geri kalanını vurguluyor.
-      · Sorudan sonra uzun es: soru havada kalmalı, cevabı izleyici kendi
-        kafasında veriyor ve videoyu orada bir saniye daha izliyor.
+    Nereye konduğu değişmedi:
 
-    Etiket, metnin okunuşunu değiştiriyor ama yazısını değiştirmiyor: altyazı
-    hâlâ düz metinden çıkıyor — `ssml_temizle`.
+      · Dönüş kelimelerinden ("ama", "çünkü") önce — oradaki duraksama
+        cümlenin geri kalanını vurguluyor.
+      · Sorudan sonra soru işareti zaten duraksatıyor; ek yapılmıyor.
+
+    İşaret, yeni bir kelime açmak yerine bir önceki kelimenin sonuna
+    yapışıyor. Sebebi altyazı: ekrandaki kelimeler seslendirmenin hizalamasından
+    çıkıyor ve araya giren ayrı bir simge orada tek başına bir "kelime" olarak
+    belirirdi.
     """
     cumleler = cumlelere_bol(metin)
     if len(cumleler) < 2:
         return " ".join(metin.split())
 
     parcalar: list[str] = [cumleler[0]]
-    kalan_es = en_fazla_es
+    kalan = en_fazla
 
     for cumle in cumleler[1:]:
-        if kalan_es <= 0:
-            parcalar.append(cumle)
-            continue
         kelimeler = cumle.split()
         ilk = kucult(kelimeler[0].strip(",.!?…")) if kelimeler else ""
-        if ilk in DONUS_KELIMELERI or parcalar[-1].rstrip().endswith("?"):
-            sure = ES_UZUN
-        else:
-            sure = ES_ORTA
-        parcalar.append(_es(sure))
+        onceki = parcalar[-1].rstrip()
+
+        # Soru işareti kendi duraksamasını zaten taşıyor.
+        if kalan > 0 and ilk in DONUS_KELIMELERI and not onceki.endswith(("?", "…")):
+            parcalar[-1] = onceki[:-1] + "…" if onceki.endswith(".") else onceki + "…"
+            kalan -= 1
+
         parcalar.append(cumle)
-        kalan_es -= 1
 
     return " ".join(parcalar)
 
 
-def vurgu_esi(metin: str, kelimeler: list[str]) -> str:
-    """Belirli kelimelerden hemen önce çok kısa bir es açar.
+def vurgu_noktalamasi(metin: str, kelimeler: list[str]) -> str:
+    """Vurgulanacak kelimeden önce çok kısa bir duraksama açar.
 
-    ElevenLabs'te `<emphasis>` yok; bir kelimeyi yükseltmenin çalışan tek yolu
-    öncesine sessizlik koymak — insan konuşmasında da vurgu böyle yapılıyor.
-    Burç adları ve sayılar için kullanılıyor: videonun tuttuğu yer o kelime.
+    İnsan konuşmasında vurgu böyle yapılıyor: kelimeden hemen önce susulur.
+    Yazıdaki karşılığı virgül. Burç adları ve sayılar için kullanılıyor —
+    videonun tuttuğu yer o kelime.
+
+    En fazla iki tane: her vurgulanan cümle, hiçbiri vurgulanmamış demek.
     """
     if not kelimeler:
         return metin
@@ -264,16 +270,30 @@ def vurgu_esi(metin: str, kelimeler: list[str]) -> str:
     kullanildi = 0
     for kelime in metin.split():
         cekirdek = kucult(kelime.strip(",.!?…:;"))
-        if cekirdek in hedefler and kullanildi < 2 and cikti:
-            cikti.append(_es(ES_KISA))
+        if (
+            cekirdek in hedefler
+            and kullanildi < 2
+            and cikti
+            and not cikti[-1].endswith((",", ".", "…", "?", "!", ":"))
+        ):
+            cikti[-1] = cikti[-1] + ","
             kullanildi += 1
         cikti.append(kelime)
     return " ".join(cikti)
 
 
 def ssml_temizle(metin: str) -> str:
-    """Etiketleri söker. Altyazı ve edge-tts bu hâli kullanıyor."""
-    return " ".join(_ETIKET.sub(" ", metin).split())
+    """Etiket ve etiket kırıntılarını söker.
+
+    Artık hiçbir yerde etiket üretilmiyor; bu işlev bir güvenlik ağı. İki şeyi
+    birden temizliyor: tam etiketleri (`<break ... />`) ve başı kesilmiş
+    kalıntıları (`break time="0.18s" />`). İkincisi gerçekten oldu —
+    ElevenLabs metni normalleştirirken `<` işaretini düşürüyor ve geriye
+    okunabilir bir metin parçası kalıyor.
+    """
+    temiz = _ETIKET.sub(" ", metin)
+    temiz = _ETIKET_KIRINTISI.sub(" ", temiz)
+    return " ".join(temiz.split())
 
 
 # ── Seslendirme öncesi metin düzeltmesi ─────────────────────
