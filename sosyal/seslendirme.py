@@ -16,6 +16,22 @@ arkasında kalıyor ve ikisi de amatör duruyor.
     kelimeler oradan çıkarılıyor. Ses kaydedilmiş insan gibi.
   · edge-tts — ücretsiz; `WordBoundary` olayları kelime kelime zamanlama
     veriyor. Anlatım robotik ama sistem anahtarsız da çalışıyor.
+
+**Duraksama.** ElevenLabs'e giden metne `<break>` etiketleri ekleniyor
+(`metin.ssml_uygula`). Etiketsiz okunan beş cümle tek bir uzun cümle gibi
+duyuluyor: model nefes almıyor, sahne değiştiği anlaşılmıyor ve anlatım
+"okunmuş" duruyor. Vurgulanacak kelimelerin öncesine de çok kısa bir es
+konuyor — ElevenLabs'te `<emphasis>` yok, bir kelimeyi yükseltmenin çalışan
+tek yolu bu.
+
+Etiketler yazıya karışmıyor: hizalamada `<...>` içine düşen harfler atlanıyor,
+yani altyazıda görünen kelimeler düz metnin kelimeleri. edge-tts SSML kabul
+etmediği için oraya düz metin gidiyor.
+
+**Düşme sırası.** ElevenLabs bir sahnede hata verirse önce etiketsiz metinle
+bir kez daha deneniyor; yine olmuyorsa anlatımın tamamı edge-tts ile baştan
+üretiliyor. Sahnelerin yarısı bir sesle, yarısı başka bir sesle olan bir video
+paylaşılabilir değil — ya hepsi biri, ya hepsi öteki.
 """
 from __future__ import annotations
 
@@ -30,6 +46,7 @@ from pathlib import Path
 
 from .ayar import Ayarlar
 from .icerik import Sahne
+from .metin import ssml_temizle, ssml_uygula, vurgu_esi
 
 TABAN = "https://api.elevenlabs.io/v1"
 
@@ -74,12 +91,27 @@ def _harflerden_kelimeler(
     ElevenLabs harf harf veriyor; ekranda vurgulanan şey kelime. Boşluk ve
     noktalama sınır sayılıyor, noktalama kelimenin sonuna yapıştırılıyor —
     "gerçekte" ile "gerçekte?" ekranda ayrı iki kelime gibi görünmemeli.
+
+    `<break .../>` etiketlerinin harfleri de hizalamada geliyor ve atlanıyor:
+    atlanmasaydı altyazıda "break" diye bir kelime belirirdi.
     """
     kelimeler: list[tuple[str, float, float]] = []
     simdiki = ""
     bas = 0.0
+    etiket_icinde = False
 
     for harf, h_bas, h_bit in zip(harfler, basla, bit):
+        if harf == "<":
+            # Etiket başlıyor: o ana kadar biriken kelime kapanmalı, yoksa
+            # etiketten sonraki harfler ona yapışıyor.
+            if simdiki:
+                kelimeler.append((simdiki, bas, h_bas))
+                simdiki = ""
+            etiket_icinde = True
+            continue
+        if etiket_icinde:
+            etiket_icinde = harf != ">"
+            continue
         if harf.isspace():
             if simdiki:
                 kelimeler.append((simdiki, bas, h_bas))
@@ -92,6 +124,13 @@ def _harflerden_kelimeler(
     if simdiki:
         kelimeler.append((simdiki, bas, bit[-1] if bit else bas))
     return kelimeler
+
+
+def _seslendirilecek(sahne: Sahne, ayarlar: Ayarlar) -> str:
+    """ElevenLabs'e gidecek metin: düz cümle + duraksama etiketleri."""
+    if not ayarlar.ssml:
+        return sahne.konusma
+    return ssml_uygula(vurgu_esi(sahne.konusma, list(sahne.vurgular)))
 
 
 def _elevenlabs(metin: str, ayarlar: Ayarlar, hedef: Path) -> Seslendirme:
@@ -189,23 +228,48 @@ def _zamansizsa_dagit(seslendirme: Seslendirme, metin: str) -> Seslendirme:
     return seslendirme
 
 
-def sahneleri_seslendir(
-    sahneler: list[Sahne], ayarlar: Ayarlar, klasor: Path
-) -> list[Seslendirme]:
-    klasor.mkdir(parents=True, exist_ok=True)
+def _edge_ile(sahneler: list[Sahne], ayarlar: Ayarlar, klasor: Path) -> list[Seslendirme]:
     cikti: list[Seslendirme] = []
-
-    if ayarlar.elevenlabs_anahtar:
-        for sira, sahne in enumerate(sahneler):
-            hedef = klasor / f"ses-{sira:02d}.mp3"
-            cikti.append(_zamansizsa_dagit(_elevenlabs(sahne.konusma, ayarlar, hedef), sahne.konusma))
-        return cikti
 
     async def tumu() -> None:
         for sira, sahne in enumerate(sahneler):
             hedef = klasor / f"ses-{sira:02d}.mp3"
-            ses = await _edge(sahne.konusma, ayarlar, hedef)
-            cikti.append(_zamansizsa_dagit(ses, sahne.konusma))
+            # edge-tts SSML kabul etmiyor: verilen metni kendi kaçırıyor ve
+            # etiketler olduğu gibi okunurdu.
+            duz = ssml_temizle(sahne.konusma)
+            ses = await _edge(duz, ayarlar, hedef)
+            cikti.append(_zamansizsa_dagit(ses, duz))
 
     asyncio.run(tumu())
+    return cikti
+
+
+def sahneleri_seslendir(
+    sahneler: list[Sahne], ayarlar: Ayarlar, klasor: Path
+) -> list[Seslendirme]:
+    klasor.mkdir(parents=True, exist_ok=True)
+
+    if not ayarlar.elevenlabs_anahtar:
+        return _edge_ile(sahneler, ayarlar, klasor)
+
+    cikti: list[Seslendirme] = []
+    try:
+        for sira, sahne in enumerate(sahneler):
+            hedef = klasor / f"ses-{sira:02d}.mp3"
+            try:
+                ses = _elevenlabs(_seslendirilecek(sahne, ayarlar), ayarlar, hedef)
+            except SeslendirmeHatasi:
+                # Tek ihtimalli hata: `<break>` desteği. Etiketsiz metinle bir
+                # kez daha deneniyor — sesin tonu düşüyor ama video çıkıyor.
+                if not ayarlar.ssml:
+                    raise
+                print(f"  · ElevenLabs es etiketlerini reddetti, düz metinle yeniden: sahne {sira}")
+                ses = _elevenlabs(sahne.konusma, ayarlar, hedef)
+            cikti.append(_zamansizsa_dagit(ses, sahne.konusma))
+    except SeslendirmeHatasi as hata:
+        # Yarısı bir sesle, yarısı başka bir sesle olan bir video
+        # paylaşılamaz: anlatımın tamamı baştan üretiliyor.
+        print(f"  · ElevenLabs kullanılamadı ({hata}); anlatım edge-tts ile üretiliyor.")
+        return _edge_ile(sahneler, ayarlar, klasor)
+
     return cikti

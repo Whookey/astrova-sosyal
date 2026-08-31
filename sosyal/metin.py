@@ -1,0 +1,375 @@
+"""Metin hijyeni: tekrarı ayıklamak ve konuşmaya nefes aldırmak.
+
+İki iş yapıyor, ikisi de aynı sebeple burada: sahnelerin metni siteden geliyor
+ve site aynı bilgiyi birden fazla yerde farklı cümlelerle anlatıyor. Sahneler
+arka arkaya dizilince bu tekrar oluyor.
+
+**Tekrar süzgeci.** Gerçek örnek — 28 Ağustos'un uyum videosu:
+
+    ÖZET       : "Başak ve Aslan arasındaki ilişki 68 puanlık bir uyum tablosu
+                  çiziyor. Ateş hızlanmak, toprak sağlamlaştırmak ister."
+    GENEL UYUM : "Ateş hızlanmak, toprak sağlamlaştırmak ister."
+
+Aynı cümle iki sahnede, üstelik ikincisinin tamamı. İzleyici bunu fark ediyor
+ve fark ettiği an videonun kendiliğinden üretildiğini de anlıyor. Süzgeç bir
+cümlenin daha önce söylenip söylenmediğine kelime köklerinden bakıyor —
+birebir aynı olması gerekmiyor: "Tablolar 68 diyor" ile "68 puanlık bir uyum
+tablosu çiziyor" da aynı şeyi söylüyor.
+
+Ölçü, **aday cümlenin** ne kadarının daha önce geçtiği; ortak kelime sayısı
+değil. Sebebi yön: uzun bir cümlenin içinde kısa bir cümlenin geçmesi kısayı
+gereksiz yapar, uzunu değil. Bu yüzden önce söylenen kalıyor, sonra gelen
+düşüyor.
+
+**SSML.** ElevenLabs'e giden metne duraksama etiketleri ekleniyor. Modelin
+kabul ettiği tek SSML etiketi `<break>`; `<emphasis>` ve `<prosody>` bu uçta
+yok sayılıyor. Vurgu da zaten es ile yapılıyor: bir kelimeden hemen önce gelen
+kısa sessizlik, o kelimeyi yükseltmenin insan konuşmasındaki karşılığı. Cümle
+sonlarındaki es ise sahnenin değiştiğini duyurmak için — es'siz okunan beş
+cümle tek bir uzun cümle gibi duyuluyor.
+"""
+from __future__ import annotations
+
+import re
+
+# ── Türkçe küçük harf ───────────────────────────────────────
+# "I".lower() Python'da "i" veriyor, Türkçede "ı" olmalı; "İ".lower() ise
+# ayrı bir birleşik nokta bırakıyor. Kök karşılaştırması bu ikisinde
+# yanılırsa "İlişki" ile "ilişki" farklı kelime sayılıyor.
+_BUYUK = str.maketrans({"I": "ı", "İ": "i"})
+
+
+def kucult(metin: str) -> str:
+    return metin.translate(_BUYUK).lower()
+
+
+# Anlam taşımayan kelimeler benzerlik ölçülürken sayılmıyor: iki cümlenin
+# ortak "ve, bir, için"leri olması onları benzer yapmıyor.
+SESSIZ_KELIMELER = {
+    "ve", "ile", "bir", "bu", "şu", "o", "da", "de", "ki", "mi", "mı", "mu", "mü",
+    "için", "ama", "ancak", "fakat", "çünkü", "yani", "gibi", "kadar", "daha",
+    "en", "çok", "az", "her", "hiç", "ise", "ya", "veya", "hem", "sonra", "önce",
+    "var", "yok", "olan", "olur", "oldu", "diye", "göre", "değil", "ne", "senin",
+}
+
+# Kelimeyi köküne indirir. Türkçe eklemeli bir dil: "tablolar / tablosu",
+# "uyum / uyumlu" aynı şeyi söylüyor. Gerçek bir çözümleyici yerine ilk dört
+# harf yetiyor — tekrar aramak için fazlası gerekmiyor, yanlış eşleşmesi de
+# bir cümlenin düşmesi demek, veri kaybı değil.
+_KOK_UZUNLUK = 4
+_NOKTALAMA = re.compile(r"[^\w\s]", re.UNICODE)
+
+
+def _koku(kelime: str) -> str:
+    kelime = _NOKTALAMA.sub("", kucult(kelime))
+    if len(kelime) <= _KOK_UZUNLUK:
+        return kelime
+    return kelime[:_KOK_UZUNLUK]
+
+
+def imza(cumle: str) -> set[str]:
+    """Cümlenin kimliği: anlam taşıyan kelimelerin kökleri."""
+    kokler: set[str] = set()
+    for kelime in cumle.split():
+        temiz = _NOKTALAMA.sub("", kucult(kelime))
+        if not temiz or temiz in SESSIZ_KELIMELER:
+            continue
+        kokler.add(_koku(temiz))
+    return kokler
+
+
+# Cümle sonu: nokta, ünlem, soru, üç nokta. Kısaltma noktası ("vb.") bu
+# metinlerde geçmiyor, o yüzden ayrıca korunmuyor.
+_CUMLE = re.compile(r"[^.!?…]+[.!?…]*", re.UNICODE)
+
+
+def cumlelere_bol(metin: str) -> list[str]:
+    metin = " ".join(metin.split())
+    return [parca.strip() for parca in _CUMLE.findall(metin) if parca.strip()]
+
+
+class TekrarSuzgeci:
+    """Bir videonun içinde aynı şeyin iki kez söylenmesini engeller.
+
+    Her gönderi için yenisi kuruluyor: dünkü videoda geçen bir cümlenin bugün
+    tekrar geçmesinde sakınca yok, aynı videoda geçmesinde var.
+    """
+
+    # 0.66: aday cümlenin köklerinin üçte ikisi daha önce geçtiyse tekrar
+    # sayılıyor. Daha yükseği yalnızca birebir kopyaları yakalıyor ve
+    # "Tablolar 68 diyor" / "68 puanlık uyum tablosu" çiftini kaçırıyor;
+    # daha düşüğü aynı konudan söz eden farklı cümleleri de siliyor.
+    def __init__(self, esik: float = 0.66) -> None:
+        self.esik = esik
+        self._imzalar: list[set[str]] = []
+        self._tumu: set[str] = set()
+        self._birebir: set[str] = set()
+        self.atilanlar: list[str] = []
+
+    # -- hafıza --------------------------------------------------
+    def kaydet(self, metin: str) -> str:
+        """Süzmeden hafızaya alır.
+
+        Hook ve kapanış çağrısı buradan geçiyor: onlar süzülmüyor ama sonraki
+        sahnelerin onları tekrar etmemesi gerekiyor.
+        """
+        for cumle in cumlelere_bol(metin):
+            self._ekle(cumle)
+        return metin
+
+    def _ekle(self, cumle: str) -> None:
+        kokler = imza(cumle)
+        if kokler:
+            self._birebir.add(" ".join(sorted(kokler)))
+        self._imzalar.append(kokler)
+        self._tumu |= kokler
+
+    # -- sorgu ---------------------------------------------------
+    def tekrar_mi(self, cumle: str) -> bool:
+        kokler = imza(cumle)
+        if not kokler:
+            # Yalnızca bağlaçtan oluşan bir cümlenin söyleyecek bir şeyi yok.
+            return True
+        if " ".join(sorted(kokler)) in self._birebir:
+            return True
+        # Üç kökten kısa cümlelerde oran güvenilir değil: "Link profilde." iki
+        # kök taşıyor ve rastgele bir cümleyle kolayca örtüşüyor. Onlar
+        # yalnızca birebir eşleşmede tekrar sayılıyor — üstteki kontrol.
+        if len(kokler) < 3:
+            return False
+        for onceki in self._imzalar:
+            if onceki and len(kokler & onceki) / len(kokler) >= self.esik:
+                return True
+
+        # Tek bir cümleye değil, o ana kadar söylenenlerin tamamına bakan
+        # ikinci ölçü. Dağılmış tekrarı yakalıyor: "Tablolar 68 diyor" bir
+        # sahnede, "Başak ve Aslan uyumlu mu" başka bir sahnede geçtiyse,
+        # "Başak ve Aslan arasındaki ilişki 68 puanlık bir uyum tablosu
+        # çiziyor" cümlesinin söyleyecek yeni bir şeyi kalmıyor.
+        #
+        # Yalnızca uzun cümlelere uygulanıyor: kısa bir cümlenin üç dört kökü
+        # birikmiş havuzla rastgele örtüşebiliyor ve suçsuz cümleler düşerdi.
+        if len(kokler) >= 6 and len(kokler & self._tumu) / len(kokler) >= self.esik:
+            return True
+
+        # Sayı tekrarı ayrı ele alınıyor. Bir videoda aynı sayının iki kez
+        # geçmesi ("yüz üzerinden 63 veriyor" … "63 puanlık bir tablo
+        # çiziyor") izleyicinin en çabuk fark ettiği tekrar; sayı zaten
+        # aklında kalan tek veri. Sayı daha önce söylendiyse, cümlenin geri
+        # kalanının yarısı da biliniyorsa yeni bir şey söylemiyor demektir.
+        sayilar = {k for k in kokler if k.isdigit()}
+        if sayilar & self._tumu and len(kokler) >= 4:
+            if len(kokler & self._tumu) / len(kokler) >= 0.50:
+                return True
+        return False
+
+    def suz(self, metin: str) -> str:
+        """Daha önce söylenmiş cümleleri atar, kalanı hafızaya alır.
+
+        Hepsi tekrarsa boş dize dönüyor — çağıran taraf o sahneyi ya başka bir
+        kaynakla dolduruyor ya da tamamen atlıyor. Yarım bir sahne göstermek
+        yerine hiç göstermemek doğru: video kısalıyor, kısa video Reels'te
+        zaten avantaj.
+        """
+        kalan: list[str] = []
+        for cumle in cumlelere_bol(metin):
+            if self.tekrar_mi(cumle):
+                self.atilanlar.append(cumle)
+                continue
+            kalan.append(cumle)
+            self._ekle(cumle)
+        return " ".join(kalan)
+
+    def ilk_uygun(self, adaylar: list[str]) -> str:
+        """Sıradaki ilk tekrar olmayan metni seçer ve hafızaya alır."""
+        for aday in adaylar:
+            temiz = self.suz(aday or "")
+            if temiz:
+                return temiz
+        return ""
+
+
+# ── SSML ────────────────────────────────────────────────────
+
+# Es süreleri saniye. Uzun es dinleyiciyi kaybediyor, kısası duyulmuyor;
+# sırasıyla vurgu, cümle arası ve dönüş için.
+ES_KISA = 0.18
+ES_ORTA = 0.30
+ES_UZUN = 0.42
+
+# Cümlenin yönünü değiştiren kelimeler. Öncesindeki es, "şimdi tersini
+# söyleyeceğim" demenin sesli hâli ve izleyiciyi cümlede tutuyor.
+DONUS_KELIMELERI = ("ama", "ancak", "fakat", "çünkü", "yani", "oysa", "üstelik")
+
+# Dörtten fazla etiket ElevenLabs'te anlatımın tonunu bozuyor. Sahne başına en
+# fazla üç es: cümle sayısı zaten dördü geçmiyor.
+EN_FAZLA_ES = 3
+
+_ETIKET = re.compile(r"<[^>]*>")
+
+
+def _es(saniye: float) -> str:
+    return f'<break time="{saniye:.2f}s" />'
+
+
+def ssml_uygula(metin: str, en_fazla_es: int = EN_FAZLA_ES) -> str:
+    """Metne duraksama etiketleri ekler.
+
+    Nereye konduğu:
+
+      · Cümle aralarına — sahne içindeki iki ayrı düşüncenin arasına.
+      · Dönüş kelimelerinden ("ama", "çünkü") önce daha uzun bir es; oradaki
+        duraksama cümlenin geri kalanını vurguluyor.
+      · Sorudan sonra uzun es: soru havada kalmalı, cevabı izleyici kendi
+        kafasında veriyor ve videoyu orada bir saniye daha izliyor.
+
+    Etiket, metnin okunuşunu değiştiriyor ama yazısını değiştirmiyor: altyazı
+    hâlâ düz metinden çıkıyor — `ssml_temizle`.
+    """
+    cumleler = cumlelere_bol(metin)
+    if len(cumleler) < 2:
+        return " ".join(metin.split())
+
+    parcalar: list[str] = [cumleler[0]]
+    kalan_es = en_fazla_es
+
+    for cumle in cumleler[1:]:
+        if kalan_es <= 0:
+            parcalar.append(cumle)
+            continue
+        kelimeler = cumle.split()
+        ilk = kucult(kelimeler[0].strip(",.!?…")) if kelimeler else ""
+        if ilk in DONUS_KELIMELERI or parcalar[-1].rstrip().endswith("?"):
+            sure = ES_UZUN
+        else:
+            sure = ES_ORTA
+        parcalar.append(_es(sure))
+        parcalar.append(cumle)
+        kalan_es -= 1
+
+    return " ".join(parcalar)
+
+
+def vurgu_esi(metin: str, kelimeler: list[str]) -> str:
+    """Belirli kelimelerden hemen önce çok kısa bir es açar.
+
+    ElevenLabs'te `<emphasis>` yok; bir kelimeyi yükseltmenin çalışan tek yolu
+    öncesine sessizlik koymak — insan konuşmasında da vurgu böyle yapılıyor.
+    Burç adları ve sayılar için kullanılıyor: videonun tuttuğu yer o kelime.
+    """
+    if not kelimeler:
+        return metin
+    hedefler = {kucult(k) for k in kelimeler if k}
+    cikti: list[str] = []
+    kullanildi = 0
+    for kelime in metin.split():
+        cekirdek = kucult(kelime.strip(",.!?…:;"))
+        if cekirdek in hedefler and kullanildi < 2 and cikti:
+            cikti.append(_es(ES_KISA))
+            kullanildi += 1
+        cikti.append(kelime)
+    return " ".join(cikti)
+
+
+def ssml_temizle(metin: str) -> str:
+    """Etiketleri söker. Altyazı ve edge-tts bu hâli kullanıyor."""
+    return " ".join(_ETIKET.sub(" ", metin).split())
+
+
+# ── Seslendirme öncesi metin düzeltmesi ─────────────────────
+
+# Kısaltmalar: seslendirme "dk" yazısını "dık" diye okuyor, "vb"yi harf harf
+# söylüyor. Yazıda kısaltma kalmıyor çünkü altyazı da bu metinden çıkıyor.
+KISALTMALAR = {
+    "vb.": "ve benzeri",
+    "vs.": "vesaire",
+    "örn.": "örneğin",
+    "dk": "dakika",
+    "sn": "saniye",
+}
+
+# Yazım işaretleri: farklı tırnak ve tire biçimleri seslendirmede duraklama
+# üretiyor ya da hiç okunmuyor. Hepsi tek bir biçime indiriliyor.
+ISARETLER = {
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    "\u2013": "—", "\u2014": "—", "\u00a0": " ", "...": "…",
+}
+
+
+def tts_hazirla(metin: str) -> str:
+    """Seslendirmeye gitmeden önce metni temizler.
+
+    Yapılanlar küçük ama hepsi duyuluyor: kısaltmalar açılıyor, tırnak ve
+    tire biçimleri tekleştiriliyor, noktalama sonrası boşluk garanti altına
+    alınıyor ve cümle noktalamayla bitiriliyor. Noktasız biten bir cümleyi
+    seslendirme asılı bırakıyor — tonu düşmüyor ve sahne bitmemiş gibi
+    duyuluyor.
+
+    Sayılar rakam olarak bırakılıyor: hem ElevenLabs hem edge-tts Türkçe
+    sayıları doğru okuyor, yazıya dökmek "63" yerine "altmış üç" yazan bir
+    altyazı üretirdi ve ekranda rakam daha güçlü.
+    """
+    metin = " ".join(metin.split())
+    for eski, yeni in ISARETLER.items():
+        metin = metin.replace(eski, yeni)
+    for eski, yeni in KISALTMALAR.items():
+        metin = re.sub(rf"(?<![\w]){re.escape(eski)}(?![\w])", yeni, metin)
+    # Yüzde işareti kendi kuralında: ardından sayı geldiği için genel
+    # kısaltma kalıbına takılmıyor.
+    metin = re.sub(r"%\s*(\d)", r"yüzde \1", metin)
+
+    # Noktalamadan sonra boşluk: "gör.Sen" iki cümleyi tek kelimeye bağlıyor.
+    metin = re.sub(r"([.!?…,;:])(?=[^\s\d])", r"\1 ", metin)
+    metin = " ".join(metin.split())
+
+    if metin and metin[-1] not in ".!?…":
+        metin += "."
+    return metin
+
+
+# ── Senaryo denetimi ────────────────────────────────────────
+
+# Videoda geçmemesi gereken kalıplar. Amaç tık tuzağını engellemek: "kimse
+# bilmiyor", "şok" gibi cümleler kısa vadede tıklatıyor, uzun vadede hesabı
+# güvenilmez yapıyor ve astrolojide zaten güven satılıyor.
+TIK_TUZAKLARI = ("şok", "inanılmaz", "kimse bilmiyor", "bunu sakın", "asla yapma")
+
+# Bir cümle bundan uzunsa altyazıda üç öbeğe bölünüyor ve nefes alamıyor.
+EN_UZUN_CUMLE = 165
+
+
+def senaryo_kontrol(sahne_metinleri: list[str]) -> list[str]:
+    """Üretilen senaryoyu yayına vermeden önce denetler.
+
+    Dönen liste boşsa senaryo temiz. Boş değilse sorunlar sırayla yazılı;
+    çağıran taraf ya düzeltiyor ya da o formatı atlayıp bir sonrakine
+    geçiyor. Sessizce kötü bir video üretmek, hiç üretmemekten kötü.
+    """
+    sorunlar: list[str] = []
+    if len(sahne_metinleri) < 4:
+        sorunlar.append(f"Sahne sayısı yetersiz: {len(sahne_metinleri)}")
+
+    suzgec = TekrarSuzgeci()
+    for i, metin in enumerate(sahne_metinleri):
+        temiz = metin.strip()
+        if not temiz:
+            sorunlar.append(f"{i}. sahne boş")
+            continue
+        if len(temiz) > EN_UZUN_CUMLE:
+            sorunlar.append(f"{i}. sahne çok uzun ({len(temiz)} harf)")
+        if temiz[-1] not in ".!?…":
+            sorunlar.append(f"{i}. sahne noktalamayla bitmiyor")
+        kucuk = kucult(temiz)
+        for tuzak in TIK_TUZAKLARI:
+            if tuzak in kucuk:
+                sorunlar.append(f"{i}. sahnede tık tuzağı: '{tuzak}'")
+        for cumle in cumlelere_bol(temiz):
+            if suzgec.tekrar_mi(cumle):
+                sorunlar.append(f"{i}. sahnede tekrar: '{cumle[:48]}…'")
+            suzgec._ekle(cumle)
+
+    kapanis = kucult(" ".join(sahne_metinleri[-2:]))
+    if "astrova" not in kapanis and "astro-va" not in kapanis:
+        sorunlar.append("Kapanışta çağrı yok (Astrova geçmiyor)")
+
+    return sorunlar

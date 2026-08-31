@@ -16,15 +16,34 @@ KOK = Path(__file__).resolve().parent.parent
 CIKTI = KOK / "cikti"
 FONTLAR = KOK / "varliklar" / "fontlar"
 
-# Sitenin kendi paleti (app/globals.css). Paylaşım siteye benzemezse tıklayan
-# kişi başka bir yere geldiğini sanıyor; marka tanınırlığı da böyle birikiyor.
-ARKA = (7, 8, 22)
-ARKA_ACIK = (17, 20, 42)
-METIN = (245, 242, 255)
-METIN_SOLUK = (174, 168, 200)
-MOR = (132, 101, 255)
-MOR_ACIK = (171, 146, 255)
-ALTIN = (241, 201, 110)
+# ── Palet: koyu neon ────────────────────────────────────────
+#
+# Zemin sitenin paletinden geliyor (app/globals.css) — paylaşım siteye
+# benzemezse tıklayan kişi başka bir yere geldiğini sanıyor ve marka
+# tanınırlığı birikmiyor. Ama telefonda, akışın içinde, sitenin sakin moru
+# donuk kalıyor: yanındaki videolar doygun renklerle geçerken sönük bir kare
+# göz tarafından "eski" okunuyor ve parmak kaymaya devam ediyor.
+#
+# Çözüm zemini koyulaştırmak ve vurguyu neona çıkarmak: derin uzay mavisiyle
+# koyu mor arasında bir zemin, üstünde yalnızca birkaç yerde kullanılan
+# yüksek doygunluklu neon. Neon her yerde olursa neon olmuyor — vurgulanan
+# kelime, çark ve marka dışında hiçbir şey bu tonlarda değil.
+ARKA = (6, 5, 20)          # neredeyse siyah, mora çalan
+ARKA_MOR = (40, 14, 88)    # koyu mor — üst bölge
+ARKA_MAVI = (8, 20, 72)    # derin uzay mavisi — alt bölge
+ARKA_ACIK = ARKA_MOR       # eski ad, geriye dönük
+
+METIN = (246, 243, 255)
+METIN_SOLUK = (168, 160, 208)
+
+NEON_MOR = (170, 92, 255)
+NEON_MAVI = (58, 168, 255)
+NEON_CAM = (98, 238, 255)   # camgöbeği — konuşulan kelime bu renkte
+NEON_PEMBE = (255, 96, 190)
+ALTIN = (245, 205, 118)     # sitenin ikinci rengi; adres ve çarkın imleci
+
+MOR = NEON_MOR              # eski adlar, geriye dönük
+MOR_ACIK = (200, 158, 255)
 
 # Instagram Reels: 1080x1920, en fazla 90 sn. Bizim videolar 25-40 sn —
 # tamamlanma oranı Reels'te en ağır sinyal ve kısa video onu kolay tutturuyor.
@@ -68,6 +87,10 @@ class Ayarlar:
     ses_hizi: str
     elevenlabs_anahtar: str
     elevenlabs_ses: str
+    # Seslendirme metnine duraksama etiketi eklensin mi. Açık olması doğru
+    # olan; kapatma anahtarı, ElevenLabs bir gün `<break>` desteğini
+    # değiştirirse sistemin tek satır ayarla eski hâline dönebilmesi için.
+    ssml: bool
     # Jetonun en son ne zaman alındığı ya da yenilendiği (YYYY-AA-GG).
     # Instagram Login jetonu 60 gün yaşıyor ve yenilenmesi gerekiyor; bu tarih
     # olmadan "yenilenmeli mi" sorusunun cevabı yok ve her çalıştırmada
@@ -103,6 +126,7 @@ def ayarlari_oku() -> Ayarlar:
         # Jessica: parlak ve sicak bir kadin sesi. Reels'te duz okuyan bir
         # anlatim dinlenmiyor; ELEVENLABS_SES ile degistirilebilir.
         elevenlabs_ses=os.environ.get("ELEVENLABS_SES", "cgSgspJ2msm6clMCkdW9").strip(),
+        ssml=os.environ.get("SSML", "1").strip().lower() not in {"0", "hayir", "hayır", "false"},
         instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )
 
