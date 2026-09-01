@@ -7,39 +7,59 @@ bütün günü boşa çıkarıyor.
 
 Adımlar ve her birinin neden ayrı bir aşama olduğu:
 
-  1. **Konu** — hafızaya soruluyor: bu konu son günlerde anlatıldı mı. Aynı
-     çifti iki gün üst üste paylaşmak, hesabı takip eden için tekrar.
-  2. **Senaryo** — hikâye kuruluyor (`icerik.py`).
-  3. **Denetim** — senaryo yayına uygun mu (`metin.senaryo_kontrol`). Boş
-     sahne, çok uzun cümle, tık tuzağı, eksik çağrı burada yakalanıyor.
-  4. **Ses** — sahne sahne, kelime zamanlamalarıyla (`seslendirme.py`).
-  5. **Video** — kareler ffmpeg'e boru üzerinden (`animasyon.py`, `kurgu.py`).
-  6. **QA** — dosya gerçekten izlenebilir mi (`kalite.py`). Bu adım geçmezse
-     yayın yapılmıyor; bozuk bir video paylaşmak hiç paylaşmamaktan kötü.
-  7. **Yayın** — Supabase'e yükle, Instagram'a ver, hafızaya yaz.
+  1. **Plan** — günün hangi slotunda hangi format, hangi amaçla ve hangi
+     varyantla üretilecek (`plan.py`). Üç slot üç ayrı süreçte çalıştığı için
+     plan diske yazılıyor; üçü de aynı kararı okuyor.
+  2. **Senaryo** — hikâye kuruluyor (`icerik.py`), kanca ve çağrı seçiliyor.
+  3. **Kimlik** — videonun ölçüm kimliği ve hedefi (`kimlik.py`): content_id,
+     UTM'li adres, varyant alanları.
+  4. **Denetim** — senaryo yayına uygun mu (`metin.senaryo_kontrol` ve
+     `kalite.senaryo_denetle`). Boş sahne, çok uzun cümle, tık tuzağı, eksik
+     ya da yanlış yerdeki çağrı burada yakalanıyor.
+  5. **Ses** — sahne sahne, kelime zamanlamalarıyla (`seslendirme.py`).
+  6. **Kurgu denetimi** — altyazı güvenli alanda mı, ses ile altyazı uyuşuyor
+     mu, kanca ilk saniyelerde bitiyor mu (`kalite.kurgu_denetle`). Render'dan
+     **önce**: taşan bir altyazıyı render sonrası bulmak, o süreyi iki kez
+     harcamak demek.
+  7. **Video** — kareler ffmpeg'e boru üzerinden (`animasyon.py`, `kurgu.py`).
+  8. **QA** — dosya gerçekten izlenebilir mi (`kalite.denetle`). Bu adım
+     geçmezse yayın yapılmıyor; bozuk bir video paylaşmak hiç paylaşmamaktan
+     kötü.
+  9. **Yayın** — Supabase'e yükle, Instagram'a ver, hafızaya ve ölçüm
+     defterine yaz.
+
+Ölçüm ayrı bir akış: `olculeri_guncelle` yayımlanmış videoların Instagram
+ölçülerini topluyor (`performans.py`), `firsatlari_guncelle` yorumlardan konu
+fırsatı çıkarıyor (`yorumlar.py`). İkisi de bir sonraki günün planını
+besliyor — sistemin öğrenme halkası burada kapanıyor.
 
 Her adım `log.jsonl` dosyasına yazılıyor. Bir gün bir şey ters gittiğinde
 "nerede durdu" sorusunun cevabı klasörün içinde duruyor.
 
 Çıktı düzeni (§ her günün kendi klasörü):
 
+    reels/2026-08-31/plan.json        günün üç slotunun kararı ve sebepleri
     reels/2026-08-31/reel-01/
-        senaryo.json      sahneler, görseller, hedef
+        senaryo.json      sahneler, görseller, hedef, kimlik
         final.mp4         yayına giden video
         kapak.png         akışta görünen kare
         altyazi.srt       zamanlamalı altyazı
         aciklama.txt      Instagram açıklaması (etiketler dâhil)
         etiketler.txt     yalnızca etiketler
-        metadata.json     süre, QA sonucu, gönderi kimliği
+        metadata.json     süre, QA sonucu, gönderi kimliği, ölçüm kimliği
         log.jsonl         adım adım durum
         ses/              sahne sesleri (ara dosyalar)
+    reels/gecmis.json        içerik hafızası (ne anlatıldı)
+    reels/performans.json    ölçüm defteri (ne getirdi)
+    reels/kimlikler.jsonl    yayımlanan her videonun ölçüm kimliği
+    reels/firsatlar.json     yorumlardan çıkan konu fırsatları
 """
 from __future__ import annotations
 
 import json
 import shutil
 import traceback
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -47,37 +67,38 @@ from .animasyon import Sahneleyici, altyazi_srt, kapak_karesi
 from .ayar import KOK, Ayarlar, ayarlari_oku
 from .depo import DepoHatasi, sil, yukle
 from .hafiza import Hafiza
-from .icerik import SIRA, Gonderi, gunun_gonderisi, gunun_verisi
+from .icerik import (
+    FORMAT_AMACLARI,
+    Baglam,
+    Gonderi,
+    gun_sayisi,
+    gunun_gonderisi,
+    gunun_verisi,
+)
 from .instagram import InstagramHatasi, jetonu_tazele, reels_yayinla
-from .kalite import denetle
+from .kalite import denetle, kurgu_denetle, senaryo_denetle
+from .kimlik import ERISIM, kimlik_kur, uygulamaya_mi, uzunluk_kademesi
 from .kurgu import videoyu_kur
 from .metin import senaryo_kontrol
+from .performans import PerformansDefteri
+from .plan import PlanSatiri, gunun_plani, slot_satiri
 from .seslendirme import sahneleri_seslendir
+from .yorumlar import firsatlari_oku, firsatlari_topla
 
 REELS = KOK / "reels"
 HAFIZA_YOLU = REELS / "gecmis.json"
+PERFORMANS_YOLU = REELS / "performans.json"
+SITE_OLCULERI_YOLU = REELS / "site-olculeri.json"
+# Ölçüm defteri: yayımlanan her videonun kimliği tek satır olarak buraya da
+# ekleniyor. `metadata.json` klasörün içinde duruyor ve klasör silinebiliyor;
+# bu dosya bütün geçmişi tek yerde tutuyor ve tabloya aktarılabiliyor.
+KIMLIK_DEFTERI = REELS / "kimlikler.jsonl"
+# Yorumlardan çıkan konu fırsatları (§18).
+FIRSAT_YOLU = REELS / "firsatlar.json"
 
 # Günün üç paylaşımı sırada bu kadar kaydırılıyor. Üçü de farklı format ve
 # üçü farklı sebeple siteye gönderiyor: günlük veri, ilişki, açıklayıcı bilgi.
 GUNLUK_SLOTLAR = (0, 1, 3)
-
-# Bir slot düştüğünde hangi formata geçileceği — tercih sırasıyla.
-#
-# Eskiden sıradaki formata geçiliyordu ve o sıra SIRA listesinin kendisiydi;
-# sonuç olarak günün üç videosundan biri sık sık "doğum haritası nedir" gibi
-# soyut bir anlatım oluyordu. O format doğru bilgi veriyor ama akışta duran
-# kişiye kendisiyle ilgili bir şey söylemiyor.
-#
-# İzleyicinin kendini aradığı iki konu var: kendi burcu ve iki burcun uyumu.
-# Sıra bu yüzden önce onları deniyor; anlatıcı formatlar en sona kalıyor.
-YEDEK_SIRA_ADLARI = (
-    "burc_uyumu",
-    "tek_burc",
-    "gunun_burclari",
-    "yukselen",
-    "dogum_haritasi",
-)
-
 
 class UretimHatasi(RuntimeError):
     pass
@@ -117,6 +138,16 @@ def _klasor(tarih: str, slot: int) -> Path:
     return REELS / tarih / f"reel-{slot:02d}"
 
 
+def _deftere_yaz(kimlik: dict) -> None:
+    """Kimliği ölçüm defterine ekler. Yazılamazsa üretim durmuyor."""
+    try:
+        KIMLIK_DEFTERI.parent.mkdir(parents=True, exist_ok=True)
+        with KIMLIK_DEFTERI.open("a", encoding="utf-8") as dosya:
+            dosya.write(json.dumps(kimlik, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def uret(
     gun: str | None = None,
     format_zorla: str | None = None,
@@ -126,21 +157,85 @@ def uret(
     slot: int | None = None,
     veri: dict | None = None,
     hafiza: Hafiza | None = None,
+    plan_satiri: PlanSatiri | None = None,
+    defter: PerformansDefteri | None = None,
 ) -> dict:
-    """Tek bir Reels üretir ve istenirse yayınlar."""
+    """Tek bir Reels üretir ve istenirse yayınlar.
+
+    Format kararı artık günün planından geliyor (`plan.py`): `--kaydir`
+    günün kaçıncı slotu olduğunu söylüyor, hangi formatın üretileceğini
+    değil. `--format` ile elle üretimde plan hiç okunmuyor — deneme yapmak
+    planı bozmamalı.
+    """
     ayarlar = ayarlar or ayarlari_oku()
     hafiza = hafiza or Hafiza(HAFIZA_YOLU)
     veri = veri or gunun_verisi(ayarlar, gun)
+    tarih = veri["date"]
 
-    gonderi = gunun_gonderisi(veri, format_zorla, kaydir)
     if slot is None:
         slot = GUNLUK_SLOTLAR.index(kaydir) + 1 if kaydir in GUNLUK_SLOTLAR else 1
+
+    defter = defter or PerformansDefteri(PERFORMANS_YOLU)
+    if plan_satiri is None and not format_zorla:
+        plan_satiri = slot_satiri(
+            gunun_plani(
+                REELS, tarih, veri, hafiza, defter,
+                firsatlar=firsatlari_oku(FIRSAT_YOLU),
+            ),
+            slot,
+        )
+
+    if plan_satiri is not None and not format_zorla:
+        ctx = plan_satiri.baglam(tarih, hafiza)
+        secim = plan_satiri.format
+        plan_sebepleri = plan_satiri.sebepler
+    else:
+        # Elle üretim: plan yok, varyantlar tarihten türüyor.
+        ctx = Baglam(
+            tarih=tarih,
+            slot=slot,
+            tohum=gun_sayisi(tarih) + slot,
+            amac=FORMAT_AMACLARI.get(format_zorla or "", (ERISIM,))[0],
+            kullanilmis_kanca=hafiza.kullanilmis("hook_variant", tarih),
+            kullanilmis_cagri=hafiza.kullanilmis("cta_variant", tarih),
+        )
+        secim = format_zorla
+        plan_sebepleri = []
+
+    # Bu videonun uygulamaya mı siteye mi göndereceği.
+    #
+    # `veri` üzerinden geçiyor çünkü hedefi seçen `hedef_sec` zaten onu
+    # okuyor ve dokuz format fonksiyonunun her birine ayrı bir parametre
+    # eklemek, aynı kararı dokuz yerde taşımak olurdu.
+    veri["uygulama"] = ayarlar.uygulama
+    veri["uygulamaya"] = uygulamaya_mi(ctx.amac, gun_sayisi(tarih))
+
+    gonderi = gunun_gonderisi(veri, secim, 0 if plan_satiri else kaydir, ctx=ctx)
+
+    kimlik = kimlik_kur(
+        tarih=gonderi.tarih,
+        slot=slot,
+        format_=gonderi.format,
+        konu=gonderi.konu,
+        amac=gonderi.amac,
+        hedef=gonderi.hedef_nesnesi,
+        varyantlar={
+            "kanca": gonderi.kanca_kimlik,
+            "kanca_kategori": gonderi.kanca_kategori,
+            "cagri": gonderi.cagri_kimlik,
+            "aciklama": gonderi.aciklama_varyanti,
+            "gorsel": gonderi.gorsel_varyanti,
+            "uzunluk": gonderi.uzunluk,
+        },
+        seri=gonderi.seri,
+    )
 
     sonuc: dict = {
         "format": gonderi.format,
         "tarih": gonderi.tarih,
         "slot": slot,
         "baslik": gonderi.baslik,
+        "amac": gonderi.amac,
         "yayinlandi": False,
     }
 
@@ -160,7 +255,16 @@ def uret(
     ses_klasoru.mkdir(parents=True, exist_ok=True)
 
     kayit = Gunluk(klasor / "log.jsonl")
-    kayit("baslatildi", format=gonderi.format, slot=slot, sahne=len(gonderi.sahneler))
+    kayit(
+        "baslatildi",
+        format=gonderi.format,
+        slot=slot,
+        amac=gonderi.amac,
+        sahne=len(gonderi.sahneler),
+        kanca=gonderi.kanca_kimlik,
+    )
+    for sebep in plan_sebepleri:
+        kayit("plan_karari", sebep=sebep)
 
     # -- 1. Konu hafızada var mı ------------------------------
     tekrar = hafiza.cok_benziyor(gonderi.tarih, gonderi.konu, gonderi.sahne_metinleri)
@@ -172,7 +276,8 @@ def uret(
         sonuc["tekrar"] = tekrar
 
     # -- 2. Senaryo denetimi ----------------------------------
-    sorunlar = senaryo_kontrol(gonderi.sahne_metinleri)
+    sorunlar = senaryo_kontrol(gonderi.sahne_metinleri, gonderi.cagri_turu)
+    sorunlar += senaryo_denetle(gonderi)
     if sorunlar:
         kayit("senaryo_reddedildi", sorunlar=sorunlar)
         _yaz(klasor / "hata.txt", "Senaryo denetimden geçmedi:\n- " + "\n- ".join(sorunlar))
@@ -189,6 +294,7 @@ def uret(
                 "kategori": gonderi.kategori,
                 "konu": gonderi.konu,
                 "hedef": gonderi.hedef,
+                "kimlik": kimlik.sozluk(),
                 "sahneler": [asdict(s) for s in gonderi.sahneler],
             },
             ensure_ascii=False,
@@ -210,6 +316,19 @@ def uret(
 
     # -- 4. Video ---------------------------------------------
     sahneleyici = Sahneleyici(gonderi.sahneler, sesler)
+
+    # Kurgu denetimi render'dan önce: taşan bir altyazıyı üç dakikalık
+    # render'dan sonra bulmak, o üç dakikayı iki kez harcamak demek.
+    kurgu_sorunlari = kurgu_denetle(sahneleyici, gonderi)
+    if kurgu_sorunlari:
+        kayit("kurgu_reddedildi", sorunlar=kurgu_sorunlari)
+        _yaz(
+            klasor / "hata.txt",
+            "Kurgu denetimden geçmedi:\n- " + "\n- ".join(kurgu_sorunlari),
+        )
+        raise UretimHatasi("Kurgu denetimden geçmedi: " + "; ".join(kurgu_sorunlari))
+    kayit("kurgu_dogrulandi")
+
     kapak_yolu = klasor / "kapak.png"
     kapak_karesi(sahneleyici).save(kapak_yolu, "PNG")
     _yaz(klasor / "altyazi.srt", altyazi_srt(sahneleyici))
@@ -229,13 +348,19 @@ def uret(
     qa = denetle(video, sahneleyici.toplam)
     kayit("kalite_denetimi", sorun=len(qa), ayrinti=qa or None)
 
+    kimlik.sure_sn = round(sahneleyici.toplam, 1)
+    kimlik.uzunluk_kademesi = uzunluk_kademesi(sahneleyici.toplam)
+
     sonuc.update(
         {
             "video": str(video),
             "kapak": str(kapak_yolu),
             "klasor": str(klasor),
-            "sure_sn": round(sahneleyici.toplam, 1),
+            "sure_sn": kimlik.sure_sn,
             "qa": qa,
+            "icerik_id": kimlik.icerik_id,
+            "hedef": kimlik.hedef_adresi,
+            "olculu_adres": kimlik.olculu_adres,
         }
     )
 
@@ -244,6 +369,7 @@ def uret(
         govde.update(ek or {})
         govde["uretim"] = datetime.now().isoformat(timespec="seconds")
         govde["aciklama"] = aciklama
+        govde["kimlik"] = kimlik.sozluk()
         _yaz(klasor / "metadata.json", json.dumps(govde, ensure_ascii=False, indent=2))
 
     if qa:
@@ -291,6 +417,9 @@ def uret(
     sil(ad, ayarlar)
     sil(kapak_adi, ayarlar)
 
+    kimlik.yayinlandi_mi = True
+    kimlik.gonderi_id = str(gonderi_id)
+
     hafiza.kaydet(
         gonderi.tarih,
         gonderi.format,
@@ -298,8 +427,10 @@ def uret(
         gonderi.baslik,
         gonderi.sahne_metinleri,
         str(gonderi_id),
+        kimlik.sozluk(),
     )
-    kayit("yayinlandi", gonderi=str(gonderi_id))
+    _deftere_yaz(kimlik.sozluk())
+    kayit("yayinlandi", gonderi=str(gonderi_id), icerik=kimlik.icerik_id)
     sonuc["yayinlandi"] = True
     sonuc["gonderi_id"] = gonderi_id
     _metadata()
@@ -313,53 +444,88 @@ def gunun_uclusu(
 ) -> list[dict]:
     """Günün üç Reels'ini üretir. Biri düşerse diğerleri devam eder.
 
-    Üç video üç farklı formattan geliyor ve bir konu hafızada tekrar olarak
-    işaretlenirse sıradaki format deneniyor: aynı gün birbirinin kopyası üç
-    video çıkmasın.
+    Formatlar günün planından geliyor (`plan.py`): üç video üç ayrı amaç
+    öbeğinden ve üçü de farklı format. Bir slot düşerse plandaki yedek
+    formatlar sırayla deneniyor — bir gün üç video yerine iki video çıkması,
+    üçüncü slotu boş bırakmaktan iyi.
     """
     ayarlar = ayarlar or ayarlari_oku()
     hafiza = Hafiza(HAFIZA_YOLU)
+    defter = PerformansDefteri(PERFORMANS_YOLU)
     veri = gunun_verisi(ayarlar, gun)
+    tarih = veri["date"]
 
+    plan = gunun_plani(
+        REELS, tarih, veri, hafiza, defter, firsatlar=firsatlari_oku(FIRSAT_YOLU)
+    )
     sonuclar: list[dict] = []
     kullanilan: set[str] = set()
 
-    for slot, kaydirma in enumerate(GUNLUK_SLOTLAR, start=1):
-        # Slot için sırayla formatlar deneniyor: hafızada tekrar diye
-        # işaretlenen ya da bu gün zaten kullanılmış olan atlanıyor.
-        yedekler = [SIRA.index(ad) for ad in YEDEK_SIRA_ADLARI if ad in SIRA]
-        denenecek = [kaydirma] + [k for k in yedekler if k != kaydirma]
+    for satir in plan:
+        denenecek = [satir.format] + [f for f in satir.yedekler if f != satir.format]
         for aday in denenecek:
-            gonderi_format = gunun_gonderisi(veri, None, aday).format
-            if gonderi_format in kullanilan:
+            if aday in kullanilan:
                 continue
-            print(f"\n── Reel {slot}/3 · {gonderi_format}")
+            print()
+            print(f"── Reel {satir.slot}/{len(plan)} · {aday} · {satir.amac}")
             try:
                 sonuc = uret(
                     gun=gun,
                     yayinla=yayinla,
                     ayarlar=ayarlar,
-                    kaydir=aday,
-                    slot=slot,
+                    slot=satir.slot,
                     veri=veri,
                     hafiza=hafiza,
+                    plan_satiri=replace(satir, format=aday),
+                    defter=defter,
                 )
             except Exception as hata:  # noqa: BLE001 — bir reel diğerlerini düşürmemeli
                 print(f"  · BAŞARISIZ: {hata}")
                 sonuclar.append(
                     {
-                        "slot": slot,
-                        "format": gonderi_format,
+                        "slot": satir.slot,
+                        "format": aday,
+                        "amac": satir.amac,
                         "yayinlandi": False,
                         "hata": str(hata),
                         "iz": traceback.format_exc(limit=3),
                     }
                 )
-                kullanilan.add(gonderi_format)
+                kullanilan.add(aday)
                 break
 
-            kullanilan.add(gonderi_format)
+            kullanilan.add(aday)
             sonuclar.append(sonuc)
             break
 
     return sonuclar
+
+
+def olculeri_guncelle(
+    ayarlar: Ayarlar | None = None, zorla: bool = False
+) -> tuple[dict, PerformansDefteri]:
+    """Yayımlanmış videoların ölçülerini toplar ve deftere yazar.
+
+    Günlük üretimden ayrı bir adım: ölçüm bir video üretmiyor, bir sonraki
+    videonun kararını değiştiriyor. `calistir.py --performans` ile elle,
+    `--hepsi` akışının başında kendiliğinden çalışıyor.
+    """
+    ayarlar = ayarlar or ayarlari_oku()
+    hafiza = Hafiza(HAFIZA_YOLU)
+    defter = PerformansDefteri(PERFORMANS_YOLU)
+    ozet = defter.guncelle(ayarlar, hafiza.kayitlar, zorla=zorla)
+    eklenen = defter.site_olculerini_al(SITE_OLCULERI_YOLU)
+    if eklenen:
+        ozet["site_kaydi"] = eklenen
+    return ozet, defter
+
+
+def firsatlari_guncelle(ayarlar: Ayarlar | None = None) -> dict:
+    """Yorumlardan konu fırsatlarını toplar (§18).
+
+    Ölçümden ayrı bir adım: yorum okumak ayrı bir izin istiyor ve o izin
+    yoksa ölçümün de durmaması gerekiyor.
+    """
+    ayarlar = ayarlar or ayarlari_oku()
+    hafiza = Hafiza(HAFIZA_YOLU)
+    return firsatlari_topla(ayarlar, hafiza.kayitlar, FIRSAT_YOLU)

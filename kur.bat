@@ -32,9 +32,9 @@ rem gorunmek degil, gunun uc ayri kalabalik saatinde ayri kisilere gorunmek
 rem oluyor. Saatler Turkiye'de akisin doldugu uc aralik: sabah, ogleden sonra
 rem ve aksam.
 rem
-rem Her paylasim sirada farkli bir formata kayiyor (0, 1, 3): ayni gun ayni
-rem formati iki kez paylasmak hem sikici hem Instagram tarafinda tekrar
-rem sinyali.
+rem --kaydir gunun kacinci slotu oldugunu soyluyor (0, 1, 3). Hangi formatin
+rem uretilecegine gunun plani karar veriyor (sosyal/plan.py): uc slot uc ayri
+rem amac obeginden geliyor ve ayni gun ayni format iki kez paylasilmiyor.
 echo Gunluk gorevler kaydediliyor (10:00, 15:30, 21:00)...
 schtasks /Create /F /SC DAILY /ST 10:00 /TN "Astrova Instagram" ^
   /TR "\"%~dp0calistir.bat\"" >nul 2>nul

@@ -92,6 +92,15 @@ def _ondalik(ham: str, yedek: float) -> float:
 @dataclass(frozen=True)
 class Ayarlar:
     site: str
+    # Sitedeki cron uçlarının paylaşılan anahtarı (web tarafında CRON_SECRET).
+    # Yalnızca satış ölçüsünü çekmek için kullanılıyor: içerik uçları herkese
+    # açık, çünkü orada yayımlanmış metin var. Kaç rapor satıldığı yayımlanmış
+    # bir bilgi değil, o yüzden o uç anahtar istiyor.
+    site_gizli_anahtar: str
+    # Uygulamanın mağaza adresi. Boşsa hiçbir video uygulamaya yönlendirmiyor
+    # ve her şey eskisi gibi siteye gidiyor — yayında olmayan bir uygulamayı
+    # anlatan video, izleyiciyi bulunmayan bir yere göndermek demek.
+    uygulama: str
     instagram_kullanici_id: str
     instagram_jeton: str
     supabase_url: str
@@ -109,6 +118,14 @@ class Ayarlar:
     # üretilmiyor: ElevenLabs onları SSML olarak işlemiyor, metin sanıp
     # okuyordu.
     duraklama: bool
+    # Meta panelindeki Instagram uygulama kimliği ve gizli anahtarı.
+    # Günlük çalışmada kullanılmıyorlar: jeton yenilemesi (`ig_refresh_token`)
+    # yalnızca jetonun kendisiyle yapılıyor. Yalnızca yetkilendirmenin baştan
+    # kurulması gerektiğinde — yeni bir izin eklendiğinde — lazım oluyorlar ve
+    # o an elde olmaları, kurulumu tek komuta indiriyor. `.env` zaten gizli
+    # dosya ve içinde bunlardan daha kritik olan jetonun kendisi duruyor.
+    instagram_uygulama_id: str
+    instagram_uygulama_sifresi: str
     # Jetonun en son ne zaman alındığı ya da yenilendiği (YYYY-AA-GG).
     # Instagram Login jetonu 60 gün yaşıyor ve yenilenmesi gerekiyor; bu tarih
     # olmadan "yenilenmeli mi" sorusunun cevabı yok ve her çalıştırmada
@@ -129,6 +146,8 @@ class Ayarlar:
 def ayarlari_oku() -> Ayarlar:
     return Ayarlar(
         site=os.environ.get("ASTROVA_SITE", "https://astro-va.com").rstrip("/"),
+        site_gizli_anahtar=os.environ.get("ASTROVA_CRON_GIZLI", "").strip(),
+        uygulama=os.environ.get("ASTROVA_UYGULAMA", "").strip(),
         instagram_kullanici_id=os.environ.get("IG_KULLANICI_ID", "").strip(),
         instagram_jeton=os.environ.get("IG_JETON", "").strip(),
         supabase_url=os.environ.get("SUPABASE_URL", "").strip().rstrip("/"),
@@ -166,6 +185,8 @@ def ayarlari_oku() -> Ayarlar:
         .strip()
         .lower()
         not in {"0", "hayir", "hayır", "false"},
+        instagram_uygulama_id=os.environ.get("IG_UYGULAMA_ID", "").strip(),
+        instagram_uygulama_sifresi=os.environ.get("IG_UYGULAMA_SIFRESI", "").strip(),
         instagram_jeton_tarihi=os.environ.get("IG_JETON_TARIHI", "").strip(),
     )
 

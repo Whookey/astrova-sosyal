@@ -1,16 +1,22 @@
 # Astrova Instagram
 
-Her gün astro-va.com'un içeriğinden **üç** Reels üretip Instagram'a paylaşan
-sistem. Amaç takipçi değil **trafik**: her video siteye bir sebeple gönderiyor
-ve o sebep her formatta farklı.
+Her gün astro-va.com'un içeriğinden **üç** Reels üretip Instagram'a paylaşan,
+sonucunu ölçen ve ölçtüğünden öğrenen sistem. Amaç takipçi değil **trafik ve
+kullanım**: her video siteye bir sebeple gönderiyor, o sebep her formatta
+farklı ve hangi sebebin işe yaradığı kaydediliyor.
 
 ```
 kur.bat                  tek seferlik kurulum (sanal ortam + günlük görevler)
-calistir.bat             sıradaki gönderiyi üret ve paylaş
+calistir.bat             günün sıradaki slotunu üret ve paylaş
 calistir.bat --hepsi     günün üç Reels'ini birden üret
 calistir.bat --yayinlama üret, paylaşma (çıktıyı gör)
 calistir.bat --dogrula   anahtarlar çalışıyor mu, yayın izni var mı
-calistir.bat --kaydir 1  sırada bir kaydırılmış formatı üret
+calistir.bat --plan      bugün ne üretilecek ve neden
+calistir.bat --performans yayımlananların ölçülerini topla
+calistir.bat --yorumlar  yorumlardan konu fırsatı çıkar
+calistir.bat --rapor     sistemin şimdiye kadar öğrendikleri
+calistir.bat --site-olculeri indirilen.csv   GA4 çıktısını deftere al
+calistir.bat --satislar  siteden satış sayılarını çek
 testler.py               ağa çıkmadan çalışan denetimler
 ```
 
@@ -18,22 +24,52 @@ Kurulumdan sonra elle bir şey yapılmıyor: Windows Görev Zamanlayıcı her g�
 **10:00, 15:30 ve 21:00**'de çalıştırıyor. Üç görev birbirinden bağımsız —
 biri düşerse diğer ikisi yine paylaşıyor.
 
+## Günün planı
+
+Üç görev birbirini görmüyor. Bu yüzden hangi slotta ne üretileceğine gün
+başında bir kez karar veriliyor ve karar `reels/<tarih>/plan.json` dosyasına
+yazılıyor; üç süreç de aynı dosyayı okuyor.
+
+Plan üç şeye bakıyor:
+
+- **Denge** — günün üç videosu üç ayrı **amaç öbeğinden**: keşif (erişim,
+  paylaşım), topluluk (etkileşim, kaydetme), ürün (trafik, dönüşüm). Üçü de
+  erişim olursa hesap büyür ama kimse siteye gelmez; üçü de dönüşüm olursa
+  hesap reklam panosuna döner. Öbek sırası sabit değil, son yayımlananlara
+  bakıyor.
+- **Performans** — öbeğin içinden format, kanca türü, uzunluk ve açıklama
+  varyantı deney motoruna soruluyor. Her kararın sebebi plana ve `log.jsonl`e
+  yazılıyor: *"kazanan: 'kacirma' 7 örnekte platform skoru 0.42"*.
+- **Tekrar** — son 6 günde işlenmiş konu, son 2 günde kullanılmış format ve
+  son 3 haftada kullanılmış kanca eleniyor.
+
+`--kaydir` artık formatı değil **slotu** seçiyor (0 → 1. slot, 1 → 2., 3 →
+3.); ne üretileceğine plan karar veriyor. `--format` ile elle üretim planı hiç
+okumuyor.
+
 ## Ne üretiyor
 
-Günde üç Reels, üçü farklı formatta ve farklı amaçla. Sıra siteden geliyor
-(`/api/social/today`); günün üç paylaşımı o sıradan 0, 1 ve 3 kaydırılmış
-formatları kullanıyor, yani aynı gün aynı format iki kez çıkmıyor.
+Dokuz format, her biri kendi amacı ve kendi hedef sayfasıyla:
 
-| Format | Ne yapıyor | Nereye gönderiyor |
-|---|---|---|
-| `gunun_burclari` | Üç burcun bugünü, her biri kendi sembolüyle | `/horoscope` |
-| `burc_uyumu` | İki burç, bir soru, bir puan, bir açıklama | `/iliski-raporu` |
-| `yukselen` | "Güneş burcun sana uymuyorsa sorun sende değil" | `/yukselen-burc-hesaplama` |
-| `tek_burc` | Günün burcuna odaklanan tek konu | ilgili burç sayfası |
-| `dogum_haritasi` | Haritanın güneş burcundan ibaret olmadığı | `/dogum-haritasi` |
+| Format | Ne yapıyor | Nereye gönderiyor | Amaç |
+|---|---|---|---|
+| `gunun_burclari` | Üç burcun bugünü, her biri kendi sembolüyle | `/horoscope` | erişim |
+| `tek_burc` | Günün burcuna odaklanan tek konu | ilgili burç sayfası | erişim |
+| `burc_uyumu` | İki burç, bir puan, puanın neyi ölçmediği | çiftin uyum sayfası | etkileşim |
+| `iliski_dinamigi` | Puan değil, ilişkinin içindeki tek bir dinamik | `/iliski-raporu` | dönüşüm |
+| `element_karsilastirma` | İki burç, iki element, aynı şeyi farklı hızda istemek | çiftin uyum sayfası | paylaşım |
+| `mini_test` | Üç madde, izleyici sayıyor | `/yukselen-burc-hesaplama` | etkileşim |
+| `mit_vs_gercek` | Yaygın inanış ve sitenin düzelttiği hâli | mite göre değişiyor | kaydetme |
+| `yukselen` | "Güneş burcun sana uymuyorsa sorun sende değil" | `/yukselen-burc-hesaplama` | trafik |
+| `dogum_haritasi` | Haritanın güneş burcundan ibaret olmadığı | `/dogum-haritasi` | dönüşüm |
 
-Videolar 28-36 saniye. Kısa olması bilinçli: tamamlanma oranı Reels'in en ağır
-sinyali.
+Videolar 22-38 saniye. Uzunluk sabit değil: plan "kısa / orta / uzun"
+kademelerinden birini seçiyor ve hangisinin daha iyi tuttuğu ölçülüyor.
+
+**Sitede olmayan hiçbir astrolojik iddia üretilmiyor.** Bütün veri
+`/api/social/today` uçundan geliyor; burada yeniden yazılan tek şey o bilgiyi
+saran cümleler. Formatlar veriye bağlı: `mini_test` sitenin karakter özetini
+üç maddeye bölemezse o format o gün hiç planlanmıyor.
 
 ## Videonun kurgusu
 
@@ -42,46 +78,182 @@ Her video bir **hikâye iskeleti** üzerine kuruluyor, cümle listesi değil:
 ```
 KANCA      merak ya da iddia — ilk üç saniye
 MERAK      neden bakmaya devam etmeli
+SÖZ        bu videonun vereceği şey (kancanın karşılığı)
 BİLGİ      asıl veri (siteden gelen)
-AÇIKLAMA   o verinin ne demek olduğu
-SONUÇ      izleyiciye dönen cümle
+DÖNÜŞ      beklenmeyen taraf — videonun döndüğü yer
+SONUÇ      izleyicinin kendisiyle kurduğu bağ
 ÇAĞRI      tek ve net bir adım
 ```
 
-Kancalar ve çağrılar varyantlı ve tarihe göre dönüyor: iki video aynı cümleyle
-başlamıyor, aynı cümleyle bitmiyor.
+İskelet **esnek**: uzunluk kademesine göre yalnızca süre dolduran vuruş
+düşüyor (önce SÖZ, sonra AÇIKLAMA, sonra MERAK). Kanca, bilgi, dönüş ve çağrı
+hiç düşmüyor.
+
+### Kanca
+
+Kanca artık rastgele bir cümle değil, bir **tür**: merak, çelişki, şaşırtan
+bilgi, soru, karşılaştırma, tanıdık sorun, kaçırma, test, gerilim, kişisel
+ilgi. Format başına beş ile yedi kanca var ve her birinin yanında **videonun o
+kancaya karşılık vermek zorunda olduğu söz** yazılı (`kanca.py`). İkisi aynı
+yerde durduğu için ayrılamıyorlar — karşılığı olmayan kanca tık tuzağıdır.
+
+Yasaklı kalıplar: "bugün size", "biliyor muydunuz", "astrolojiye göre", "bu
+videoda"… Denetim bunları yakalıyor. Son üç haftada kullanılmış bir kanca
+yeniden seçilmiyor.
+
+### Çağrı
+
+Videonun sonunda **tek** bir istek duyuluyor ve o istek videonun konusunun
+doğal devamı. Yükselen anlatıldıysa yükselen hesaplamak, uyum anlatıldıysa o
+çiftin sayfasına bakmak. Hangi eylemin isteneceği videonun amacına bakıyor:
+etkileşim videosu yorum, kaydetme videosu kaydetmeyi, trafik videosu siteyi
+istiyor. İkisi aynı anda istenmiyor — iki şey duyan izleyici ikisini de
+yapmıyor.
+
+Videoda yalnızca alan adı (`astro-va.com`) konuşuluyor; tam yol 80 puntoda
+ekrana sığmıyor. Yol açıklamada duruyor.
+
+### Açıklama
+
+Açıklama videonun yazılı kopyası değil, devamı: videoda söylenmeyen bağlam,
+ürünün neden işe yaradığı ve **ikinci** bir eylem. Videoda yorum istendiyse
+açıklamada kaydetme isteniyor, videoda siteye gönderildiyse açıklamada yorum.
+İlk satırın üç varyantı var (bağlam / merak / fayda) ve hangisinin daha çok
+"devamı"na bastırdığı ölçülüyor.
+
+Videoda geçen bir paragraf açıklamadan otomatik düşüyor — tekrar süzgeci
+açıklamaya da bakıyor.
+
+### Ekran
 
 **Kare üç şeride bölünmüş ve bu bölünme videonun tamamında sabit:**
 
-- **Üst** — ilerleme çubuğu, marka, adres. "Daha ne kadar var" sorusunun
-  cevabını göremeyen izleyici kaydırıyor.
-- **Orta** — sahnenin görseli. Sahne türüne göre değişiyor: iki burç sembolü ve
-  aralarındaki bağ, tek sembol ve yörüngeleri, on iki sembolün dizildiği dönen
-  zodyak çarkı, dolan puan halkası, takımyıldız, enerji halkaları.
+- **Üst** — ilerleme çubuğu, marka, adres.
+- **Orta** — sahnenin görseli: iki burç sembolü, tek sembol ve yörüngeleri,
+  dönen zodyak çarkı, dolan puan halkası, takımyıldız, element üçgeni, enerji
+  halkaları.
 - **Alt** — altyazı, Instagram'ın güvenli alanının içinde (alttan 452 px,
   sağdan 176 px arayüzün).
 
 **Burç sembolleri emoji değil**: her biri vektörden çizilen, neon ışıklı bir
-işaret (`burc_simge.py`). Emoji her telefonda başka türlü görünüyor ve
-büyütülünce markanın değil işletim sisteminin tasarımı oluyor.
+işaret (`burc_simge.py`).
 
-**Altyazı kelime kelime değil, anlam öbeği olarak bölünüyor.** Bölme noktaları
-noktalama, gerçek konuşma sessizliği ve uzunluk dengesinden hesaplanıyor;
-bütün ihtimaller arasından en iyisi seçiliyor. Konuşulan kelime beyazdan neon
-camgöbeğine dönüyor — sıçrama, büyüme, dönme yok.
+**Altyazı kelime kelime değil, anlam öbeği olarak bölünüyor.** Konuşulan
+kelime beyazdan neon camgöbeğine dönüyor — sıçrama, büyüme, dönme yok.
+
+## Ölçüm ve kimlik
+
+Her videonun sabit bir kimliği var: `ig_20260901_s02` — tarih ve slottan
+türüyor, yeniden üretilse de değişmiyor. Kimlik `metadata.json`,
+`senaryo.json`, `reels/gecmis.json` ve `reels/kimlikler.jsonl` dosyalarına
+yazılıyor ve şunları taşıyor:
+
+```
+content_id  date  slot  format  topic  intent  destination  destination_url
+tracked_url  hook_variant  hook_category  cta_variant  caption_variant
+visual_variant  length_bucket  experiment_id  campaign  platform  source
+medium  duration_s  media_id
+```
+
+`tracked_url` hedefin UTM'li hâli:
+
+```
+https://astro-va.com/yukselen-burc-hesaplama
+  ?utm_source=instagram&utm_medium=reels&utm_campaign=astrova_reels
+  &utm_content=ig_20260901_s02&utm_term=yukselen
+```
+
+`utm_content` doğrudan içerik kimliği; sitede GA4 kurulu ve `utm_*`
+parametrelerini kendiliğinden okuyor, yani ölçüm için siteye yeni bir sistem
+kurulmuyor.
+
+**Bilinmesi gereken sınır:** Instagram'da açıklamadaki bağlantı tıklanabilir
+değil ve profildeki bağlantıyı API ile değiştirmek mümkün değil. Dolayısıyla
+UTM'li adres videonun içinde kullanılmıyor; profildeki bağlantıya konduğunda
+ya da bir gönderi öne çıkarıldığında ölçüm oradan yürüyor. Tıklanabilir
+bağlantı olmadan kurulabilen zincir şu: **her format ayrı bir sayfaya
+gönderiyor** ve GA4'ün açılış sayfası raporu hangi formatın trafik getirdiğini
+yolun kendisinden söylüyor.
+
+## Öğrenme halkası
+
+```
+üretim → yayın → ölçüm → özet → plan → üretim
+```
+
+- **Ölçüm** (`--performans`) — yayımlanan her Reel'in izlenme, erişim,
+  kaydetme, paylaşma, yorum ve ortalama izlenme süresi resmi ölçüm ucundan
+  çekiliyor (`GET /{media-id}/insights`) ve `reels/performans.json` dosyasına
+  yazılıyor. Otuz günden eski videolar sorulmuyor, aynı gün ikinci kez
+  sorulmuyor.
+- **Skor** — ham izlenme karşılaştırma için işe yaramıyor (hesap büyüdükçe her
+  video daha çok izleniyor). Ölçülen şey erişime oranla ne yapıldığı;
+  paylaşma ve kaydetme beğeniden ağır.
+- **İş ölçüsü** — Instagram siteye ne olduğunu bilmiyor, GA4 biliyor. GA4'te
+  `utm_content` kırılımlı bir rapor açıp CSV indir ve:
+  ```
+  calistir.bat --site-olculeri "C:\Users\...\Downloads\rapor.csv"
+  ```
+  Sütun adları aranmıyor, **değerlerden** bulunuyor: hangi sütunda
+  `ig_YYYYAAGG_sNN` biçiminde değerler varsa kimlik sütunu odur. Arayüz dili
+  Türkçe de olabilir İngilizce de; oturum, kullanıcı, hesaplama ve satın alma
+  sütunları başlıktan tanınıyor ve hangilerinin tanındığı ekrana yazılıyor.
+  Her aktarım öncekinin üstüne ekleniyor, silmiyor.
+
+  Sonuç `reels/site-olculeri.json` dosyasında; elle de yazılabilir:
+  ```json
+  {"ig_20260901_s02": {"oturum": 120, "hesaplama": 14, "satis": 1}}
+  ```
+  Veri geldiği anda iş skoru **platform skorunun önüne geçiyor**. Dosya yoksa
+  sistem yalnızca platform tarafından öğreniyor ve raporda bunu açıkça
+  söylüyor.
+- **Satış** (`--satislar`) — GA4'ün göremediği tek sayı. Ödeme Shopier'in alan
+  adında yapılıyor ve alıcı siteye oradan dönüyor; GA4 için bu, yönlendireni
+  `shopier.com` olan **yeni bir oturum**. Satın alma, onu getiren videoyla aynı
+  oturumda olmadığı için kampanyaya hiç yazılmıyor — yani iş skorunun en ağır
+  terimi (`satis * 20`) CSV'den hiçbir zaman gelmiyor.
+
+  Site tarafında içerik kimliği siparişin kendi satırında duruyor, o yüzden bu
+  kopuş orada önemsiz:
+  ```
+  calistir.bat --satislar
+  ```
+  Sayıyı `/api/social/atif` ucundan alıp GA4'ten gelen oturum ve hesaplama
+  sayılarının yanına yazıyor; var olan alanları silmiyor. İki şey gerekiyor:
+  `.env` içinde `ASTROVA_CRON_GIZLI` (sitedeki `CRON_SECRET` ile aynı değer) ve
+  sitede `20260901_siparis_atif.sql` migration'ının çalışmış olması.
+- **Deney** (`deney.py`) — üç kural: denenmemiş varyant önce denenir; üç
+  örnekten az veriyle kazanan ilan edilmez; her üç seçimden biri kasıtlı
+  keşiftir. Rastgelelik yok, seçim tarihten türüyor.
+- **Rapor** (`--rapor`) — format, kanca türü, çağrı, açıklama, hedef, uzunluk,
+  amaç ve kapak görseli boyutlarında hangi değerin ne getirdiği. Karşılaştırma
+  her zaman **aynı amaçtaki** videolar arasında: yüksek izlenme + düşük tıklama
+  bir başarısızlık değil, farklı bir başarı.
+
+## Yorumlar
+
+`--yorumlar` kendi gönderilerimizin yorumlarını resmi uçtan okuyor
+(`GET /{media-id}/comments`) ve tekrar eden soruları sayıyor. Kazıma yok,
+tarayıcı otomasyonu yok. Yorumun metni, kim yazdığı hiçbir yere yazılmıyor —
+saklanan şey yalnızca "ilişki konulu soru kaç kez geldi" ve "hangi ikili kaç
+kez soruldu". Bir tema üç kereyi geçtiyse o günün aday format listesi ona
+daralıyor ve sebebi plana yazılıyor.
+
+Sistem okuyor, konuşmuyor: yoruma cevap yazılmıyor, yorum silinmiyor.
 
 ## Tekrarın engellenmesi
 
-Üç ayrı yerde:
+Dört ayrı yerde:
 
-1. **Video içinde** (`metin.TekrarSuzgeci`) — sitenin özeti ile ilk bölümü
-   çoğu zaman aynı cümleyle bitiyor. Aynı şeyi iki kez söyleyen sahne bir
-   sonraki kaynağa düşüyor, o da tekrarsa sahne hiç kurulmuyor. Sayı tekrarı
-   ayrı ele alınıyor: aynı puanı iki kez duymak en çabuk fark edilen tekrar.
-2. **Günler arası** (`hafiza.py`) — `reels/gecmis.json` son 60 günün
-   konularını ve cümle köklerini tutuyor. Son 6 günde işlenmiş bir konu o gün
-   atlanıyor, sıradaki format deneniyor.
-3. **Yayın** — aynı gün aynı format iki kez paylaşılmıyor.
+1. **Video içinde** (`metin.TekrarSuzgeci`) — aynı şeyi iki kez söyleyen sahne
+   bir sonraki kaynağa düşüyor. Sayı tekrarı ayrı ele alınıyor. Kapanış
+   çağrısı bu kuralın dışında: konunun kelimelerini yeniden kullanması doğru
+   olan.
+2. **Açıklamada** — videoda söylenmiş bir paragraf açıklamaya girmiyor.
+3. **Günler arası** (`hafiza.py`) — `reels/gecmis.json` son 60 günün
+   konularını, cümle köklerini ve kullanılmış varyantlarını tutuyor. Son 6
+   günde işlenmiş konu, son 3 haftada kullanılmış kanca ve çağrı atlanıyor.
+4. **Yayın** — aynı gün aynı format iki kez paylaşılmıyor.
 
 ## Seslendirme
 
@@ -91,35 +263,40 @@ altyazı ona kilitleniyor. Metne gitmeden önce:
 - **Normalizasyon** — kısaltmalar açılıyor, tırnak/tire biçimleri
   tekleştiriliyor, noktalama sonrası boşluk garanti altına alınıyor.
 - **Duraksama** — dönüş kelimelerinden ("ama", "çünkü") önce gelen cümlenin
-  sonuna üç nokta, vurgulanacak kelimenin öncesine virgül konuyor. Noktalama,
-  hem ElevenLabs'te hem edge-tts'te duraksama üretiyor ve ekranda da doğru
-  görünüyor.
+  sonuna üç nokta, vurgulanacak kelimenin öncesine virgül konuyor.
 
 **SSML etiketi gönderilmiyor** — bir süre gönderiliyordu ve sorun çıkardı.
 ElevenLabs `<break time="0.18s" />` etiketini SSML olarak işlemiyor, metin
-sanıp okuyor: ses "on sekiz saniye" diyordu. Dönen hizalamada `break`,
-`time="0.18s"` ve `/>` parçaları kelime olarak geliyordu ve altyazı o
-hizalamadan üretildiği için ekranda da görünüyorlardı. Hizalamada `<...>`
-arasını atlayan eski çözüm işe yaramıyordu: ElevenLabs metni normalleştirirken
-`<` işaretini düşürüyor ve atlama hiç tetiklenmiyor.
-
-`ssml_temizle` ve altyazı süzgeci yerinde duruyor — etiket artık üretilmese de
-sızan bir kırıntının bedeli gereksiz bir kontrolün bedelinden yüksek.
+sanıp okuyor: ses "on sekiz saniye" diyordu. `ssml_temizle` ve altyazı süzgeci
+yerinde duruyor — etiket artık üretilmese de sızan bir kırıntının bedeli
+gereksiz bir kontrolün bedelinden yüksek.
 
 **Düşme sırası:** ElevenLabs bir sahnede hata verirse anlatımın **tamamı**
-edge-tts ile baştan
-üretiliyor (yarısı bir sesle yarısı başka sesle olan video paylaşılamaz).
-`ELEVENLABS_API_KEY` hiç girilmezse doğrudan edge-tts kullanılıyor: ücretsiz
-ve kelime zamanlaması veriyor, kaybedilen tek şey anlatımın insan gibi
-duyulması.
+edge-tts ile baştan üretiliyor (yarısı bir sesle yarısı başka sesle olan video
+paylaşılamaz). `ELEVENLABS_API_KEY` hiç girilmezse doğrudan edge-tts
+kullanılıyor.
 
 ## Kalite denetimi
 
-Video yayına gitmeden önce dosyaya bakılıyor (`kalite.py`): çözünürlük, kare
-hızı, kodek, ses akışı, ses tepe seviyesi (kırpılma), sessizlik, süre,
-tamamen siyah bölüm ve örneklenen karelerin gerçekten dolu olması. Denetim
-geçmezse **yayın yapılmıyor** — bozuk bir videoyu paylaşmak, o gün hiç
-paylaşmamaktan kötü. Sebep klasördeki `hata.txt` ve `log.jsonl` dosyalarında.
+Üç aşamada, hepsi yayından önce:
+
+1. **Senaryo** (`metin.senaryo_kontrol`, `kalite.senaryo_denetle`) — boş
+   sahne, çok uzun cümle, tık tuzağı, videonun içinde tekrar, kanca ilk sahnede
+   mi, çağrı tek ve son sahnede mi, kanca yorulmuş bir kalıpla mı başlıyor,
+   görsel çeşitliliği yeterli mi, açıklamada adres var mı, etiket sayısı makul
+   mü.
+2. **Kurgu** (`kalite.kurgu_denetle`) — render'dan **önce**: altyazı güvenli
+   alanın içinde mi, satır sayısı üçü geçiyor mu, yazı kenara taşıyor mu, ses
+   ile altyazı zamanları uyuşuyor mu, sahne içinde uzun sessizlik var mı, kanca
+   ilk altı saniyede bitiyor mu, çağrı videonun son %40'ında başlıyor mu.
+   Taşan bir altyazıyı render'dan sonra bulmak, o süreyi iki kez harcamak.
+3. **Dosya** (`kalite.denetle`) — çözünürlük, kare hızı, kodek, ses akışı, ses
+   tepe seviyesi, sessizlik, süre, tamamen siyah bölüm ve örneklenen karelerin
+   dolu olması.
+
+Herhangi biri geçmezse **yayın yapılmıyor** — bozuk bir videoyu paylaşmak, o
+gün hiç paylaşmamaktan kötü. Sebep klasördeki `hata.txt` ve `log.jsonl`
+dosyalarında.
 
 ## Kurulum
 
@@ -179,6 +356,32 @@ Doğrulamak için `calistir.bat --dogrula`.
 > Jeton 60 gün geçerli. Sistem her çalıştığında yaşına bakıp gerekiyorsa
 > yeniliyor ve `.env` dosyasına geri yazıyor.
 
+**İstenen izinler dört tane:**
+
+| İzin | Ne için | Olmazsa |
+|---|---|---|
+| `instagram_business_basic` | hesabı okumak | hiçbir şey çalışmaz |
+| `instagram_business_content_publish` | Reels yayınlamak | yayın yapılamaz |
+| `instagram_business_manage_insights` | izlenme/kaydetme ölçüleri | sistem öğrenmez |
+| `instagram_business_manage_comments` | kendi yorumlarımızı okumak | konu fırsatı çıkmaz |
+
+Son ikisi yayın için gerekli değil; yoksa sistem paylaşmaya devam ediyor,
+yalnızca öğrenme kapalı kalıyor.
+
+**İzin listesi değiştiğinde jetonun yeniden üretilmesi gerekiyor** — Meta
+panelinde izni eklemek eldeki jetona kapsam eklemiyor. Uygulama kimliği ve
+gizli anahtarı `.env` içinde durduğu için (`IG_UYGULAMA_ID`,
+`IG_UYGULAMA_SIFRESI`; `jeton.py` ilk başarılı bağlantıda kendisi yazıyor)
+yeniden yetkilendirme bayraksız çalışıyor:
+
+```
+venv\Scripts\python jeton.py
+```
+
+Adres tarayıcıda açılıp onaylanıyor, dönen adres yapıştırılıyor. Kontrol:
+`calistir.bat --dogrula` — ölçüm satırı artık video sayısı yazıyorsa izin
+geçmiş demektir.
+
 ## Video Instagram'a nasıl gidiyor
 
 Instagram dosya yüklemesi kabul etmiyor: videoyu herkese açık bir adresten
@@ -194,18 +397,27 @@ Sistem hiçbir aşamada sessizce durmuyor.
   içindeki metni olduğu gibi yapıştır.
 - **Bir adım başarısız olduysa** → aynı klasörde `log.jsonl` hangi adıma kadar
   gelindiğini, `hata.txt` sebebini yazıyor.
-- **Üç videodan biri düştüyse** → diğer ikisi yine paylaşıldı.
+- **Üç videodan biri düştüyse** → plandaki yedek formatlar sırayla deneniyor;
+  o da olmazsa diğer ikisi yine paylaşıldı.
+- **Ölçüm alınamıyorsa** → `--dogrula` izin eksikse söylüyor.
 
 ## Klasörler
 
 ```
 calistir.py       tek giriş noktası
 jeton.py          Instagram bağlantısını kuran yardımcı
-testler.py        ağa çıkmadan çalışan denetimler
+testler.py        ağa çıkmadan çalışan denetimler (551 denetim)
 sosyal/
   ayar.py         yapılandırma, palet, ölçüler
-  icerik.py       senaryo motoru: hikâye iskeleti, kancalar, çağrılar
-  metin.py        tekrar süzgeci, TTS normalizasyonu, duraksama, senaryo denetimi
+  plan.py         günün planı: slot, format, amaç, varyant
+  icerik.py       senaryo motoru: hikâye iskeleti, dokuz format, açıklama
+  kanca.py        kanca bankası: tür, cümle ve verilen söz
+  cagri.py        çağrı motoru: amaca ve hedefe bağlı tek eylem
+  kimlik.py       içerik kimliği, hedef seçimi, UTM
+  deney.py        varyant seçimi: keşif / kazanan, sebebiyle
+  performans.py   ölçüm defteri ve varyant özetleri
+  yorumlar.py     yorumlardan konu fırsatı
+  metin.py        tekrar süzgeci, TTS normalizasyonu, senaryo denetimi
   altyazi.py      cümleyi anlam öbeklerine bölme (dinamik programlama)
   burc_simge.py   on iki burç sembolü, vektörden çizilen
   arkaplan.py     koyu neon uzay, paralaks katmanlar
@@ -214,19 +426,29 @@ sosyal/
   cizim.py        ortak çizim yardımcıları
   seslendirme.py  ElevenLabs / edge-tts, kelime zamanlaması
   kurgu.py        kareler + ses → mp4 (ffmpeg, boru üzerinden)
-  kalite.py       render sonrası QA
-  hafiza.py       içerik hafızası, günler arası tekrar
+  kalite.py       senaryo, kurgu ve dosya denetimi
+  hafiza.py       içerik hafızası, varyant geçmişi
   depo.py         Supabase'e yükleme
-  instagram.py    Instagram API ile Reels yayını ve jeton yenileme
-  gunluk.py       uçtan uca akış, günün üçlüsü
+  instagram.py    Reels yayını, jeton yenileme, ölçüm, yorum okuma
+  gunluk.py       uçtan uca akış, günün üçlüsü, ölçüm güncelleme
+reels/<tarih>/plan.json      günün kararı ve sebepleri
 reels/<tarih>/reel-NN/
   senaryo.json  final.mp4  kapak.png  altyazi.srt
   aciklama.txt  etiketler.txt  metadata.json  log.jsonl  ses/
-reels/gecmis.json  içerik hafızası
+reels/gecmis.json        içerik hafızası — ne anlatıldı
+reels/performans.json    ölçüm defteri — ne getirdi
+reels/kimlikler.jsonl    yayımlanan her videonun ölçüm kimliği
+reels/firsatlar.json     yorumlardan çıkan konu fırsatları
+reels/site-olculeri.json GA4'ten elle konan iş ölçüleri (isteğe bağlı)
 ```
 
 ## Maliyet
 
-Seslendirme dışında sıfır. ElevenLabs karakter başına ücretli: bir video
-yaklaşık 450 karakter, günde üç video ~1350 — ayda **40.000 karakter
-civarı**. Creator planının aylık hakkı bunun üstünde.
+Seslendirme dışında sıfır. Yapay zekâ çağrısı yok: kanca, çağrı ve açıklama
+varyantları elle yazılmış bankalardan geliyor ve seçim deterministik. Bunun
+sebebi maliyet değil tutarlılık — üretilen her cümlenin sitedeki veriyle
+uyuştuğunu garanti eden tek yol bu.
+
+ElevenLabs karakter başına ücretli: bir video yaklaşık 450 karakter, günde üç
+video ~1350 — ayda **40.000 karakter civarı**. Creator planının aylık hakkı
+bunun üstünde.

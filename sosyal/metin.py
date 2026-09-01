@@ -455,12 +455,21 @@ def agirlik(metin: str) -> int:
 EN_UZUN_CUMLE = 165
 
 
-def senaryo_kontrol(sahne_metinleri: list[str]) -> list[str]:
+# Siteye göndermeyen çağrıların izleri. Videonun sonunda tek bir eylem
+# isteniyor (§ cagri.py) ve o eylem her zaman "siteye git" değil: yorum
+# isteyen bir videoda marka adını aramak, olmayan bir sorunu bildirmek olurdu.
+ETKILESIM_IZLERI = ("yoruma yaz", "yorumlara", "yoruma yazın", "kaydet", "gönder")
+
+
+def senaryo_kontrol(sahne_metinleri: list[str], cagri_turu: str = "site") -> list[str]:
     """Üretilen senaryoyu yayına vermeden önce denetler.
 
     Dönen liste boşsa senaryo temiz. Boş değilse sorunlar sırayla yazılı;
     çağıran taraf ya düzeltiyor ya da o formatı atlayıp bir sonrakine
     geçiyor. Sessizce kötü bir video üretmek, hiç üretmemekten kötü.
+
+    `cagri_turu` videonun sonunda hangi eylemin istendiğini söylüyor: siteye
+    gönderen bir video markayı anmak zorunda, yorum isteyen bir video değil.
     """
     sorunlar: list[str] = []
     if len(sahne_metinleri) < 4:
@@ -480,13 +489,26 @@ def senaryo_kontrol(sahne_metinleri: list[str]) -> list[str]:
         for tuzak in TIK_TUZAKLARI:
             if tuzak in kucuk:
                 sorunlar.append(f"{i}. sahnede tık tuzağı: '{tuzak}'")
+        # Son sahne çağrı: konunun kelimelerini yeniden kullanması doğru
+        # olan. "Yükselenini hesapla" cümlesinin yükselenden söz etmemesi
+        # gerekseydi ortada çağrı kalmazdı. Bu yüzden kapanışta yalnızca
+        # birebir kopya tekrar sayılıyor, dağılmış örtüşme değil.
+        kapanis_mi = i == len(sahne_metinleri) - 1
         for cumle in cumlelere_bol(temiz):
-            if suzgec.tekrar_mi(cumle):
+            if kapanis_mi:
+                kokler = imza(cumle)
+                birebir = bool(kokler) and " ".join(sorted(kokler)) in suzgec._birebir
+                if birebir:
+                    sorunlar.append(f"{i}. sahnede tekrar: '{cumle[:48]}…'")
+            elif suzgec.tekrar_mi(cumle):
                 sorunlar.append(f"{i}. sahnede tekrar: '{cumle[:48]}…'")
             suzgec._ekle(cumle)
 
     kapanis = kucult(" ".join(sahne_metinleri[-2:]))
-    if "astrova" not in kapanis and "astro-va" not in kapanis:
-        sorunlar.append("Kapanışta çağrı yok (Astrova geçmiyor)")
+    if cagri_turu == "site":
+        if "astrova" not in kapanis and "astro-va" not in kapanis:
+            sorunlar.append("Kapanışta çağrı yok (Astrova geçmiyor)")
+    elif not any(iz in kapanis for iz in ETKILESIM_IZLERI):
+        sorunlar.append("Kapanışta çağrı yok (istenen eylem geçmiyor)")
 
     return sorunlar

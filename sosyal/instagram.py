@@ -45,7 +45,27 @@ KOD_TABAN = "https://api.instagram.com/oauth/access_token"
 
 # Instagram Login izinleri. Sayfa izinleriyle (`pages_*`) hiçbir ilgisi yok ve
 # uygulama panelinde Instagram ürününün altında duruyorlar.
-IZINLER = ("instagram_business_basic", "instagram_business_content_publish")
+#
+# Son ikisi yayın için gerekli değil, **öğrenme** için gerekli:
+#
+#   · `instagram_business_manage_insights` — yayımlanan bir Reel'in izlenme,
+#     erişim, kaydetme, paylaşma ve ortalama izlenme süresi ölçüleri
+#     (`GET /{media-id}/insights`). Bunlar olmadan hangi kancanın işe yaradığı
+#     bilinemiyor ve sistem her gün aynı körlükle üretiyor.
+#   · `instagram_business_manage_comments` — kendi gönderilerimizin yorumlarını
+#     **okumak** (`GET /{media-id}/comments`). Yorumdan gelen tekrar eden soru,
+#     bir sonraki videonun konusu oluyor.
+#
+# Eski bir jeton bu iki izni taşımıyor: kurulum sırasında istenmemişlerdi.
+# Sistem bu durumda çalışmayı sürdürüyor, yalnızca öğrenme kapalı kalıyor
+# (`performans.py` ve `yorumlar.py` izin hatasını sessizce yutuyor). Açmak
+# için `jeton.py` yeniden çalıştırılıp izin ekranından geçilmesi yetiyor.
+IZINLER = (
+    "instagram_business_basic",
+    "instagram_business_content_publish",
+    "instagram_business_manage_insights",
+    "instagram_business_manage_comments",
+)
 
 
 class InstagramHatasi(RuntimeError):
@@ -242,6 +262,99 @@ def yayin_izni_var_mi(ayarlar: Ayarlar) -> tuple[bool, str]:
     kullanim = satirlar[0].get("quota_usage", "?")
     kota = (satirlar[0].get("config") or {}).get("quota_total", "?")
     return True, f"bugün {kullanim}/{kota} paylaşım kullanılmış"
+
+
+# ── Ölçüm ve yorumlar ───────────────────────────────────────
+
+# Reels için geçerli ölçüler (Instagram Platform, IG Media Insights).
+# `impressions` 2 Temmuz 2024 sonrası üretilen medyada kaldırıldı; yerine
+# `views` ve `reach` kullanılıyor.
+REELS_OLCULERI = (
+    "views",
+    "reach",
+    "likes",
+    "comments",
+    "saved",
+    "shares",
+    "total_interactions",
+    "ig_reels_avg_watch_time",
+)
+
+# Ölçü listesi reddedilirse sırayla daralan yedekler. Meta bir ölçü tanımadığı
+# anda isteğin tamamını reddediyor; hesap türüne ya da API sürümüne göre
+# değişen tek bir ölçü yüzünden bütün ölçümü kaybetmemek için.
+OLCU_YEDEKLERI = (
+    ("views", "reach", "likes", "comments", "saved", "shares", "total_interactions"),
+    ("reach", "likes", "comments", "saved", "shares"),
+    ("reach",),
+)
+
+
+class OlcumYok(InstagramHatasi):
+    """Ölçüm alınamadı — çoğunlukla jetonun izni yok demek.
+
+    Ayrı bir tür olmasının sebebi çağıran tarafın ayırt edebilmesi: izin
+    eksikliği beklenen bir durum ve günlük üretimi durdurmamalı; ağ hatası da
+    öyle ama ikisi farklı şeyler söylüyor.
+    """
+
+
+def medya_olculeri(medya_id: str, ayarlar: Ayarlar) -> dict[str, float]:
+    """Bir Reel'in ölçüleri. İzin yoksa `OlcumYok` fırlatır.
+
+    Dönen sözlük `{"views": 1234, "reach": 900, ...}` biçiminde düz.
+    """
+    if not ayarlar.instagram_hazir:
+        raise OlcumYok("IG_KULLANICI_ID ve IG_JETON girilmemiş.")
+
+    son_hata = ""
+    for olculer in (REELS_OLCULERI,) + OLCU_YEDEKLERI:
+        try:
+            cevap = _cagir(
+                f"{medya_id}/insights",
+                {"metric": ",".join(olculer), "access_token": ayarlar.instagram_jeton},
+                yontem="GET",
+            )
+        except InstagramHatasi as hata:
+            son_hata = str(hata)
+            continue
+
+        cikti: dict[str, float] = {}
+        for satir in cevap.get("data", []):
+            ad = satir.get("name")
+            degerler = satir.get("values") or [{}]
+            deger = degerler[0].get("value")
+            if ad is not None and isinstance(deger, (int, float)):
+                cikti[ad] = float(deger)
+        if cikti:
+            return cikti
+        son_hata = "ölçü listesi boş döndü"
+
+    raise OlcumYok(son_hata or "ölçüm alınamadı")
+
+
+def yorumlari_al(medya_id: str, ayarlar: Ayarlar, en_fazla: int = 50) -> list[dict]:
+    """Kendi gönderimizin yorumları. İzin yoksa `OlcumYok` fırlatır.
+
+    Yalnızca okuma yapılıyor: yorum yazmak, silmek ya da gizlemek bu sistemin
+    işi değil. Dönen alanlar `id`, `text`, `timestamp` — kullanıcı adı bile
+    istenmiyor, çünkü konu fikri çıkarmak için gereken tek şey metin.
+    """
+    if not ayarlar.instagram_hazir:
+        raise OlcumYok("IG_KULLANICI_ID ve IG_JETON girilmemiş.")
+    try:
+        cevap = _cagir(
+            f"{medya_id}/comments",
+            {
+                "fields": "id,text,timestamp",
+                "limit": str(max(1, min(en_fazla, 100))),
+                "access_token": ayarlar.instagram_jeton,
+            },
+            yontem="GET",
+        )
+    except InstagramHatasi as hata:
+        raise OlcumYok(str(hata)) from hata
+    return list(cevap.get("data", []))
 
 
 def reels_yayinla(

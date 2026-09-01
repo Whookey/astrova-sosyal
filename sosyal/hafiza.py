@@ -34,6 +34,12 @@ BENZERLIK_ESIGI = 0.62
 # Dosya sınırsız büyümesin: altmış günden eskisi silinir.
 SAKLAMA_GUN = 60
 
+# Bir kancanın ya da çağrının tekrar kullanılabilmesi için geçmesi gereken
+# gün. Konu penceresinden (6 gün) uzun: aynı konuyu bir hafta sonra yeniden
+# işlemek normal, aynı cümleyle başlamak değil. Üç hafta, günde üç videoda
+# altmış bir videoya denk düşüyor ve banka o kadar cümle taşıyor.
+VARYANT_PENCERESI = 21
+
 
 class Hafiza:
     """Üretilen videoların kaydı ve "bunu daha önce anlattık mı" sorusu."""
@@ -117,21 +123,69 @@ class Hafiza:
         baslik: str,
         metinler: list[str],
         gonderi_id: str = "",
+        kimlik: dict | None = None,
     ) -> None:
+        """Yayımlanan videoyu hafızaya alır.
+
+        `kimlik` ölçüm alanları (`kimlik.Kimlik.sozluk`). Varyantların burada
+        durması gerekiyor: hangi kancanın ne zaman kullanıldığı ancak içerik
+        kaydında yazılıysa "üç haftadır kullanılmamış kancalar" sorusu
+        cevaplanabiliyor. Performans ayrı dosyada (`performans.json`) — burası
+        ne anlatıldığını, orası ne getirdiğini tutuyor.
+        """
         kokler: set[str] = set()
         for metin in metinler:
             kokler |= imza(metin)
-        self.kayitlar.append(
-            {
-                "tarih": tarih,
-                "format": format_,
-                "konu": konu,
-                "baslik": baslik,
-                "kokler": sorted(kokler),
-                "gonderi_id": gonderi_id,
-            }
-        )
+        kayit = {
+            "tarih": tarih,
+            "format": format_,
+            "konu": konu,
+            "baslik": baslik,
+            "kokler": sorted(kokler),
+            "gonderi_id": gonderi_id,
+        }
+        if kimlik:
+            kayit["kimlik"] = kimlik
+        self.kayitlar.append(kayit)
         self._yaz()
+
+    # ── Varyant geçmişi ─────────────────────────────────────
+
+    def kullanilmis(self, alan: str, tarih: str, pencere: int = VARYANT_PENCERESI) -> dict[str, str]:
+        """Bir varyant alanının son kullanım tarihleri: {değer: en son tarih}.
+
+        `alan` kimlik sözlüğündeki anahtar ("hook_variant", "cta_variant").
+        Dönen sözlük seçim tarafında iki işe yarıyor: pencere içindekiler
+        elenirken, hepsi elendiğinde de en eskisi geri çağrılırken.
+        """
+        try:
+            bugun = date.fromisoformat(tarih)
+        except ValueError:
+            return {}
+        sinir = (bugun - timedelta(days=pencere)).isoformat()
+        cikti: dict[str, str] = {}
+        for kayit in self.kayitlar:
+            gun = kayit.get("tarih", "")
+            deger = (kayit.get("kimlik") or {}).get(alan, "")
+            if not deger or gun < sinir or gun > tarih:
+                continue
+            if deger not in cikti or gun > cikti[deger]:
+                cikti[deger] = gun
+        return cikti
+
+    def gun_kayitlari(self, tarih: str) -> list[dict]:
+        """O güne ait kayıtlar — aynı gün aynı formatı iki kez üretmemek için."""
+        return [k for k in self.kayitlar if k.get("tarih") == tarih]
+
+    def son_amaclar(self, tarih: str, adet: int = 6) -> list[str]:
+        """Son yayımlanan videoların amaçları, yeniden eskiye.
+
+        Planlayıcı buna bakıyor: üç gün üst üste aynı amaçla üretmek, hesabın
+        tek bir şey isteyen bir panoya dönmesi demek.
+        """
+        sirali = sorted(self.kayitlar, key=lambda k: k.get("tarih", ""), reverse=True)
+        amaclar = [(k.get("kimlik") or {}).get("intent", "") for k in sirali]
+        return [a for a in amaclar if a][:adet]
 
     def paylasildi_mi(self, tarih: str, format_: str) -> str:
         """O gün o format paylaşıldıysa gönderi kimliği, yoksa boş dize.

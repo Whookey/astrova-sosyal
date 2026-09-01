@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sosyal.ayar import env_yaz  # noqa: E402
+from sosyal.ayar import ayarlari_oku, env_yaz  # noqa: E402
 from sosyal.instagram import (  # noqa: E402
     InstagramHatasi,
     kim_bu,
@@ -162,6 +162,16 @@ def main() -> int:
     )
     secenekler = ayrıstırıcı.parse_args()
 
+    # Bayrak verilmediyse `.env` okunuyor. Sebebi tekrar: izin listesi
+    # değiştiğinde yetkilendirmenin baştan yapılması gerekiyor ve o an
+    # kimliği ve sırrı yeniden bulmak, işin en yorucu kısmı oluyor. Bir kez
+    # verildiyse bir daha sorulmuyor.
+    _ayarlar = ayarlari_oku()
+    secenekler.uygulama_id = secenekler.uygulama_id or _ayarlar.instagram_uygulama_id
+    secenekler.uygulama_sifresi = (
+        secenekler.uygulama_sifresi or _ayarlar.instagram_uygulama_sifresi
+    )
+
     if secenekler.uygulama_sifresi:
         _sirri_dogrula(secenekler.uygulama_sifresi)
 
@@ -175,7 +185,8 @@ def main() -> int:
     if not secenekler.uygulama_id or not secenekler.uygulama_sifresi:
         ayrıstırıcı.error(
             "--uygulama-id ve --uygulama-sifresi gerekli "
-            "(ya da hazır bir jeton için --hazir-jeton)"
+            "(ya da .env içinde IG_UYGULAMA_ID / IG_UYGULAMA_SIFRESI, "
+            "ya da hazır bir jeton için --hazir-jeton)"
         )
 
     adres = yetki_adresi(secenekler.uygulama_id, secenekler.yonlendirme)
@@ -276,6 +287,10 @@ def main() -> int:
         {
             "IG_KULLANICI_ID": str(kisa["user_id"]),
             "IG_JETON": uzun["access_token"],
+            # Kimlik ve sır da yazılıyor: bir sonraki yetkilendirme (yeni bir
+            # izin eklendiğinde) bayraksız çalışsın.
+            "IG_UYGULAMA_ID": secenekler.uygulama_id,
+            "IG_UYGULAMA_SIFRESI": secenekler.uygulama_sifresi,
             # Yenileme kararı bu tarihe bakıyor; yazılmazsa sistem jetonun
             # yaşını bilemiyor ve her çalıştırmada yenilemeye kalkıyor.
             "IG_JETON_TARIHI": date.today().isoformat(),
