@@ -404,6 +404,44 @@ for _format in URETICILER:
                 str(senaryo_denetle(_g)),
             )
 
+# Yukarıdaki döngü her formatın **seçilen** kancasını deniyor; bankadaki
+# diğerleri hiç kurulmuyor. Oysa bozuk kanca tam olarak orada saklanıyor:
+# cümlesi bir sahnenin kelimelerini önden harcayan bir kanca, o kanca sıraya
+# gelene kadar sessiz duruyor ve geldiği gün format üretim anında düşüyor.
+# Dört kanca (uyum-sasirtan, yuk-sasirtan, yuk-karsilastirma,
+# nat-karsilastirma) tam bu yüzden aylarca bozuk kaldı. Aşağıdaki tarama her
+# kancayı sırayla zorluyor: diğerleri "kullanılmış" işaretlenince seçim ona
+# düşüyor.
+_bozuk_kancalar: list[str] = []
+for _format in URETICILER:
+    for _kanca in BANKA.get(_format, ()):
+        _kullanilmis_hepsi = {
+            k.kimlik: "2026-08-30" for k in BANKA[_format] if k.kimlik != _kanca.kimlik
+        }
+        for _uzunluk in ("kisa", "orta", "uzun"):
+            try:
+                _g = gunun_gonderisi(
+                    ORNEK, _format,
+                    ctx=Baglam(
+                        tarih=ORNEK["date"], tohum=_tohum, uzunluk=_uzunluk,
+                        kullanilmis_kanca=_kullanilmis_hepsi,
+                    ),
+                )
+            except ValueError:
+                continue
+            if _g.kanca_kimlik != _kanca.kimlik:
+                # Kanca bu veriyle kurulamıyor (alanları dolmuyor); planlayıcı
+                # da onu seçemeyeceği için sorun değil.
+                continue
+            _sorunlar = metin.senaryo_kontrol(_g.sahne_metinleri, _g.cagri_turu)
+            if _sorunlar:
+                _bozuk_kancalar.append(f"{_format}/{_kanca.kimlik}/{_uzunluk}: {_sorunlar}")
+kontrol(
+    "Bankadaki her kanca temiz senaryo üretiyor",
+    not _bozuk_kancalar,
+    "; ".join(_bozuk_kancalar[:3]),
+)
+
 kontrol("Dokuz format tanımlı", len(URETICILER) == 9, str(len(URETICILER)))
 kontrol(
     "Her format en az dört kanca taşıyor",
@@ -418,6 +456,47 @@ kontrol(
 kontrol(
     "Hiçbir kanca yorulmuş kalıpla başlamıyor",
     all(not klise_mi(k.kalip) for kancalar in BANKA.values() for k in kancalar),
+)
+# Somut kanca: ilk cümlede ada gelen bir özne geçiren kanca. İlk sekiz
+# videoda kancasında burç adı geçen dördü 1035–5082 izlenme aldı, geçmeyen
+# dördü 123–498'de kaldı — iki küme çakışmıyor. `kanca_sec` somut adayı
+# öne alıyor ama bunu yapabilmesi için her bankada en az bir tane olması
+# gerekiyor; olmayan bir formatta kural sessizce devre dışı kalır.
+_somutsuz = sorted(f for f in URETICILER if not any(k.somut for k in BANKA.get(f, ())))
+kontrol(
+    "Her formatta en az bir somut kanca var",
+    not _somutsuz,
+    str(_somutsuz),
+)
+# Taze somut varken soyut seçilmiyor.
+_somut_secim = {
+    f: gunun_gonderisi(
+        ORNEK, f, ctx=Baglam(tarih=ORNEK["date"], tohum=gun_sayisi(ORNEK["date"]))
+    ).kanca_kimlik
+    for f in ("yukselen", "dogum_haritasi", "mit_vs_gercek", "mini_test")
+}
+_kanca_somut = {k.kimlik: k.somut for kancalar in BANKA.values() for k in kancalar}
+kontrol(
+    "Kullanılmamışken somut kanca seçiliyor",
+    all(_kanca_somut.get(kimlik) for kimlik in _somut_secim.values()),
+    str(_somut_secim),
+)
+# Ama somutluk tekrar yasağını ezmiyor: bütün somutlar son üç haftada
+# kullanıldıysa taze soyut kanca tercih ediliyor.
+_somut_kullanilmis = {
+    k.kimlik: "2026-08-30" for k in BANKA["yukselen"] if k.somut
+}
+_soyut_secim = gunun_gonderisi(
+    ORNEK, "yukselen",
+    ctx=Baglam(
+        tarih=ORNEK["date"], tohum=gun_sayisi(ORNEK["date"]),
+        kullanilmis_kanca=_somut_kullanilmis,
+    ),
+).kanca_kimlik
+kontrol(
+    "Somutların hepsi kullanılmışsa taze soyuta düşülüyor",
+    _soyut_secim not in _somut_kullanilmis,
+    _soyut_secim,
 )
 
 # Uzunluk gerçekten değişiyor: "kısa" ile "uzun" aynı sahne sayısını

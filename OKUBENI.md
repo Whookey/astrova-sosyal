@@ -101,6 +101,25 @@ Yasaklı kalıplar: "bugün size", "biliyor muydunuz", "astrolojiye göre", "bu
 videoda"… Denetim bunları yakalıyor. Son üç haftada kullanılmış bir kanca
 yeniden seçilmiyor.
 
+**Somutluk kuralı.** İlk sekiz videonun ölçüsü tek bir ayrım gösterdi:
+kancasında bir burç adı geçen dört video 1035–5082 izlenme aldı, geçmeyen
+dört video 123–498'de kaldı. İki küme hiç çakışmıyor; ortalama izlenme
+süresi 8.9 saniyeye karşı 3.2 saniye. Aynı veride kanca **kategorisi**
+hiçbir ayrım üretmedi.
+
+Bu yüzden seçim sırası şu: taze somut → taze soyut → eski somut. Somut
+kanca, cümlesinde doldurulacak bir alan taşıyan kanca ("{ad} burcunun üç
+temel özelliğinden kaçı sende var?"); soyut olan taşımayan ("Astroloji
+hakkında en çok tekrar edilen cümle yanlış."). Somutluk tekrar yasağını
+ezmiyor — bir kancayı üç hafta içinde ikinci kez kullanmaktansa soyut ama
+duyulmamış olan seçiliyor.
+
+Burca bağlı olmayan formatlar (yükselen, doğum haritası, mit/gerçek, günün
+burçları) da artık günün odak burcunu kancaya alıyor. Burç adı konunun değil
+**muhatabın** adı: anlatılan şey herkes için aynı ve kanca da bunu vaat
+ediyor. Günün burçlarında adı geçen burç, anlatılan üç burcun ilki olacak
+şekilde sıraya alınıyor — adı geçip anlatılmayan burç tık tuzağı olurdu.
+
 ### Çağrı
 
 Videonun sonunda **tek** bir istek duyuluyor ve o istek videonun konusunun
@@ -188,7 +207,12 @@ yolun kendisinden söylüyor.
   sorulmuyor.
 - **Skor** — ham izlenme karşılaştırma için işe yaramıyor (hesap büyüdükçe her
   video daha çok izleniyor). Ölçülen şey erişime oranla ne yapıldığı;
-  paylaşma ve kaydetme beğeniden ağır.
+  paylaşma ve kaydetme beğeniden ağır. Buna tutulma ekleniyor: ortalama
+  izlenme süresinin videonun kendi süresine oranı. Süre kimlikte yoksa
+  üretim klasöründeki `metadata.json` dosyasından kurtarılıyor, o da yoksa
+  `VARSAYILAN_SURE` kullanılıyor — terimi sıfır bırakmak, kimlik katmanından
+  önce yayımlanmış videoları ne yaparlarsa yapsınlar sıralamanın sonuna
+  atıyordu ve hesabın en çok izlenen videosu tam bu yüzden dördüncü sıradaydı.
 - **İş ölçüsü** — Instagram siteye ne olduğunu bilmiyor, GA4 biliyor. GA4'te
   `utm_content` kırılımlı bir rapor açıp CSV indir ve:
   ```

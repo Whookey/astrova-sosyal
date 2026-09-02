@@ -87,6 +87,18 @@ class Kanca:
     soz: str
     gereken: tuple[str, ...] = ()
 
+    @property
+    def somut(self) -> bool:
+        """Kanca ilk cümlede ada gelen bir özne taşıyor mu.
+
+        Doldurulacak alanı olan bir kanca ("{ad} burcunun üç temel
+        özelliğinden…") ekranda bir burç adıyla çıkıyor; olmayan
+        ("Astroloji hakkında en çok tekrar edilen cümle yanlış.") kimseye
+        özel değil. `gereken` bunun ölçüsü: alan istiyorsa cümlede o alan
+        geçiyor demek.
+        """
+        return bool(self.gereken)
+
     def kurulabilir_mi(self, baglam: dict) -> bool:
         return all(str(baglam.get(alan, "")).strip() for alan in self.gereken)
 
@@ -111,9 +123,12 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("uyum-soru", SORU,
               "{a} ile {b} gerçekten yürür mü?",
               "Cevabı yüz üzerinden bir sayı ve o sayının neyi ölçmediği.", _IKILI),
+        # Kanca puanı "yüz üzerinden" diye kurduğunda, aynı cümleyi kuran
+        # BİLGİ sahnesi tekrar süzgecine takılıyor ve format üretim anında
+        # düşüyordu. Sayı kancada kalıyor, cümlesi değişiyor.
         Kanca("uyum-sasirtan", SASIRTAN,
-              "{a} ve {b} uyumu yüz üzerinden {puan}.",
-              "Bu sayının nereden geldiğini ve neyi hesaba katmadığını anlatacağım.",
+              "{a} ve {b} için çıkan {puan} sayısı, ikinizi hiç tanımadan verilmiş.",
+              "Neye baktığını ve neyi atladığını söylüyorum.",
               ("a", "b", "puan")),
         Kanca("uyum-gerilim", GERILIM,
               "{a} ve {b} aynı evde yaşıyorsa kavga hep aynı yerden çıkıyor.",
@@ -129,6 +144,17 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Puanınızı ve o puanın eksik bıraktığı şeyi göreceksiniz.", _IKILI),
     ),
     "gunun_burclari": (
+        # Adı geçen burç, anlatılan üç burcun ilki olmak zorunda; `icerik.py`
+        # odak burcunu listenin başına alarak bunu garanti ediyor.
+        Kanca("gun-kisisel-ad", KISISEL,
+              "Bugün üç burcun günü diğerlerinden ayrılıyor ve ilki {ad}.",
+              "Üçünü de tek tek okuyorum.", _TEK),
+        Kanca("gun-soru-ad", SORU,
+              "Bugün {ad} burcunda işler hangi yöne gidiyor?",
+              "Onunla başlıyorum, arkasından iki burç daha geliyor.", _TEK),
+        Kanca("gun-kacirma-ad", KACIRMA,
+              "Bugün {ad} burcu için söyleneni çoğu kişi kaçırdı.",
+              "Onu ve yanındaki iki burcu okuyorum.", _TEK),
         Kanca("gun-sorun", SORUN,
               "Bugün üç burç için gün, planladıkları gibi gitmiyor.",
               "Üçünü de tek tek söylüyorum.", ()),
@@ -169,6 +195,21 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Sebebini bugünün yorumu söylüyor.", ("ad", "mod")),
     ),
     "yukselen": (
+        # Somut kancalar başta: §ölçüm, kancada burç adı geçmeyen yükselen
+        # videosu 123 izlenmede kaldı ve ortalama 1.6 saniye izlendi — yani
+        # izleyicilerin çoğu ilk cümle bitmeden kaydırdı. Adı geçen burç
+        # videonun konusu değil, muhatabı: anlatılan şey (güneş burcu ile
+        # yükselenin farkı) zaten herkes için aynı ve kanca da bunu vaat
+        # ediyor, o yüzden söz tutuluyor.
+        Kanca("yuk-kisisel-ad", KISISEL,
+              "{ad} burcusun ama kimse sana {ad} demiyorsa sorun burcunda değil.",
+              "Sebebi tek bir hesapta ve o hesabı gösteriyorum.", _TEK),
+        Kanca("yuk-soru-ad", SORU,
+              "Seni {ad} sanmayan insanlar aslında hangi burcunu görüyor?",
+              "Cevabı bir hesap veriyor; nasıl çalıştığını gösteriyorum.", _TEK),
+        Kanca("yuk-celiski-ad", CELISKI,
+              "{ad} burcunun tanımı sana uymuyor olabilir; yine de {ad} burcusun.",
+              "Uymayan kısmın nereden geldiğini söylüyorum.", _TEK),
         Kanca("yuk-sorun", SORUN,
               "Güneş burcun sana hiç uymuyorsa sorun sende değil.",
               "Neden uymadığını iki cümlede anlatacağım.", ()),
@@ -176,11 +217,11 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Burcunu söylediğinde insanlar şaşırıyorsa yanlış burcu söylüyorsun.",
               "Doğrusunun nasıl bulunduğunu göstereceğim.", ()),
         Kanca("yuk-sasirtan", SASIRTAN,
-              "Doğum saatindeki dört dakikalık hata, insanların seni gördüğü yüzü değiştiriyor.",
-              "Nasıl olduğunu anlatacağım.", ()),
+              "Dünyada senin gibi milyonlarca {ad} burcu var; hiçbiri sana benzemiyor.",
+              "Farkı yaratan şeyin adını söylüyorum.", _TEK),
         Kanca("yuk-karsilastirma", KARSILASTIRMA,
-              "Aynı gün doğan iki kişi dışarıdan bambaşka görünebiliyor.",
-              "Farkın nereden çıktığını söyleyeceğim.", ()),
+              "İki {ad} burcu yan yana durduğunda birbirine hiç benzemeyebilir.",
+              "İkisini ayıran şeyi gösteriyorum.", _TEK),
         Kanca("yuk-soru", SORU,
               "İnsanların sende ilk gördüğü şey hangi burcun?",
               "Güneş burcun değil — hangisi olduğunu anlatacağım.", ()),
@@ -189,6 +230,15 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Doğru yerin neresi olduğunu göstereceğim.", ()),
     ),
     "dogum_haritasi": (
+        Kanca("nat-kisisel-ad", KISISEL,
+              "{ad} burcusun — bu, haritandaki on yerleşimden yalnızca biri.",
+              "Kalan dokuzun ne söylediğini sayıyorum.", _TEK),
+        Kanca("nat-soru-ad", SORU,
+              "{ad} burcu olduğunu biliyorsun; peki Ay burcunu biliyor musun?",
+              "Nerede yazdığını ve neyi anlattığını söylüyorum.", _TEK),
+        Kanca("nat-kacirma-ad", KACIRMA,
+              "{ad} burcu diye okuduğun her şey haritanın onda birinden çıkıyor.",
+              "Kalan dokuzunu tek tek sayıyorum.", _TEK),
         Kanca("nat-sasirtan", SASIRTAN,
               "Güneş burcun, doğum haritanın onda biri.",
               "Kalan dokuzun ne olduğunu sayacağım.", ()),
@@ -199,8 +249,8 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Burç yorumları sana hiç dokunmuyorsa sebebi basit.",
               "Sebebini ve yerine ne bakılacağını söyleyeceğim.", ()),
         Kanca("nat-karsilastirma", KARSILASTIRMA,
-              "Burç yorumu on iki gruba aynı şeyi söyler; doğum haritası tek kişiye.",
-              "Farkın nerede olduğunu göstereceğim.", ()),
+              "{ad} yorumu herkese aynı şeyi söylüyor; doğum haritası yalnız sana.",
+              "Aradaki farkı tek tek gösteriyorum.", _TEK),
         Kanca("nat-kacirma", KACIRMA,
               "Burcunu biliyorsun ama haritanın dokuz parçasını kimse söylemedi.",
               "Dokuzunu da sayacağım.", ()),
@@ -209,6 +259,12 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "Nerede yazdığını göstereceğim.", ()),
     ),
     "mit_vs_gercek": (
+        Kanca("mit-kisisel-ad", KISISEL,
+              "{ad} burcu hakkında okuduklarının çoğu sana değil, on iki gruptan birine yazılmış.",
+              "En çok tekrar edilen iki inanışı alıp doğrusunu söylüyorum.", _TEK),
+        Kanca("mit-soru-ad", SORU,
+              "{ad} burcusun diye anlatılan şeylerden kaçı gerçekten doğru?",
+              "İkisini alıyorum, doğrusunu yanına koyuyorum.", _TEK),
         Kanca("mit-celiski", CELISKI,
               "Astroloji hakkında en çok tekrar edilen cümle yanlış.",
               "Doğrusunu tek cümlede söyleyeceğim.", ()),
@@ -310,6 +366,29 @@ def kanca_sec(
     havuz = adaylar(format_, baglam)
     if not havuz:
         raise ValueError(f"'{format_}' için kurulabilir kanca yok")
+
+    # Somutluk kategoriden önce geliyor. İlk sekiz videoda kancasında burç
+    # adı geçen dördü 1035–5082 izlenme aldı, geçmeyen dördü 123–498: iki
+    # küme hiç çakışmıyor ve ortalama izlenme süresi 8.9 saniyeye karşı 3.2.
+    # Aynı veride kanca **kategorisi** hiçbir ayrım üretmedi.
+    #
+    # Ama somutluk tekrar yasağını ezmiyor. Sıra şu: taze somut, taze soyut,
+    # eski somut, kalan. Yani bir kancayı üç hafta içinde ikinci kez
+    # kullanmaktansa soyut ama duyulmamış olanı seçiyor — soyut kanca az
+    # izlettiriyor, tekrar eden kanca ise hesabı şablona benzetiyor ve
+    # ikincisi geri alınamıyor. Bankada format başına üç somut kanca var;
+    # taze somut havuzu düzenli tükeniyorsa çözüm sıralamayı bozmak değil,
+    # somut kanca eklemek.
+    somutlar = [k for k in havuz if k.somut]
+    tazeler = [k for k in havuz if k.kimlik not in kullanilmis]
+    for oncelik in (
+        [k for k in somutlar if k.kimlik not in kullanilmis],
+        tazeler,
+        somutlar,
+    ):
+        if oncelik:
+            havuz = oncelik
+            break
 
     if tercih_kategori:
         secilenler = [k for k in havuz if k.kategori == tercih_kategori]

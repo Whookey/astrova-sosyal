@@ -431,6 +431,27 @@ def _element(veri: dict, burc_anahtari: str) -> str:
     return (_burc(veri, burc_anahtari).get("element") or "").lower()
 
 
+def _odak_burc(veri: dict) -> tuple[str, str]:
+    """Günün öne çıkan burcu: (adı, anahtarı).
+
+    Burca bağlı olmayan formatlar (yükselen, doğum haritası, mit/gerçek) da
+    kancalarında bir burç adı geçirebilsin diye var. Anlatılan şey herkes
+    için aynı; burç adı konunun değil, muhatabın adı — "{ad} burcusun ama
+    kimse sana {ad} demiyorsa" cümlesinin arkasındaki video, o cümleyi
+    gerçekten karşılıyor.
+
+    Sebebi ölçüm: ilk sekiz videoda kancasında burç adı geçen dördü
+    1035–5082 izlenme aldı, geçmeyen dördü 123–498'de kaldı. Odak burcu
+    zaten sitenin günlük verisinde duruyor, yeni bir kaynak gerekmiyor.
+    """
+    odak = veri.get("focus") or {}
+    burc = _burc(veri, odak.get("sign") or "")
+    if not burc:
+        burclar = veri.get("signs") or []
+        burc = burclar[0] if burclar else {}
+    return burc.get("nameTr") or "", burc.get("sign") or ""
+
+
 # Elementin ne yaptığı — sitenin kendi uyum metinlerindeki fiillerle aynı
 # ("Ateş hızlanmak, toprak sağlamlaştırmak ister", "Biri konuşarak, diğeri
 # hissederek çözer"). Burada yeni bir iddia üretilmiyor, sitedeki cümlenin
@@ -654,8 +675,9 @@ def _gunun_burclari(veri: dict, ctx: Baglam) -> Gonderi:
         if en_sik[1] >= 3:
             mod = kucult(en_sik[0])
 
+    ad, anahtar = _odak_burc(veri)
     kanca, kanca_cumlesi, soz = _kanca_kur(
-        kurgu, "gunun_burclari", ctx, {"mod": mod},
+        kurgu, "gunun_burclari", ctx, {"mod": mod, "ad": ad},
         gorsel="cark", rozet=veri.get("dateTr", "BUGÜN"),
     )
     kurgu.anlat_ilk([soz], tur=SOZ, gorsel="takimyildizi", rozet="BU VİDEODA")
@@ -667,6 +689,15 @@ def _gunun_burclari(veri: dict, ctx: Baglam) -> Gonderi:
         ayni = [b for b in burclar if kucult(b.get("mood", "")) == mod]
         if len(ayni) >= 3:
             burclar = ayni
+
+    # Aynı kural adıyla anılan burç için de geçerli: kanca "bugün {ad}"
+    # diyorsa o burç anlatılan üçün içinde olmalı. Sitenin sıralaması odak
+    # burcunu genelde zaten başa koyuyor ama "genelde" bir garanti değil ve
+    # garantisi olmayan bir söz, tutulmayacağı gün tık tuzağına dönüyor.
+    if "ad" in kanca.gereken and anahtar:
+        burclar = [b for b in burclar if b.get("sign") == anahtar] + [
+            b for b in burclar if b.get("sign") != anahtar
+        ]
 
     # Üç burç: dördüncüsü videoyu kırk saniyeye taşıyor ve tamamlanma oranı
     # düşüyor. Kalan burçlar zaten sitede ve videonun işi oraya göndermek.
@@ -807,8 +838,10 @@ def _yukselen(veri: dict, ctx: Baglam) -> Gonderi:
     hedef = hedef_sec("yukselen", veri)
     kurgu = Kurgu()
 
+    ad, anahtar = _odak_burc(veri)
     kanca, kanca_cumlesi, soz = _kanca_kur(
-        kurgu, "yukselen", ctx, {}, gorsel="enerji", rozet="YÜKSELEN",
+        kurgu, "yukselen", ctx, {"ad": ad},
+        gorsel="enerji", rozet="YÜKSELEN", burclar=(anahtar,), vurgular=(ad,),
     )
     kurgu.anlat_ilk(
         [
@@ -871,8 +904,11 @@ def _dogum_haritasi(veri: dict, ctx: Baglam) -> Gonderi:
     hedef = hedef_sec("dogum_haritasi", veri)
     kurgu = Kurgu()
 
+    ad, anahtar = _odak_burc(veri)
     kanca, kanca_cumlesi, soz = _kanca_kur(
-        kurgu, "dogum_haritasi", ctx, {}, gorsel="takimyildizi", rozet="DOĞUM HARİTASI",
+        kurgu, "dogum_haritasi", ctx, {"ad": ad},
+        gorsel="takimyildizi", rozet="DOĞUM HARİTASI",
+        burclar=(anahtar,), vurgular=(ad,),
     )
     kurgu.anlat(
         "Haritanda on gezegen var ve güneş onlardan yalnızca biri.",
@@ -972,8 +1008,11 @@ def _mit_vs_gercek(veri: dict, ctx: Baglam) -> Gonderi:
     bulamıyor ve geri dönmüyor. §13'ün en somut hâli bu format.
     """
     kurgu = Kurgu()
+    ad, anahtar = _odak_burc(veri)
     kanca, kanca_cumlesi, soz = _kanca_kur(
-        kurgu, "mit_vs_gercek", ctx, {}, gorsel="takimyildizi", rozet="MİT / GERÇEK",
+        kurgu, "mit_vs_gercek", ctx, {"ad": ad},
+        gorsel="takimyildizi", rozet="MİT / GERÇEK",
+        burclar=(anahtar,), vurgular=(ad,),
     )
     # Öne çıkan mit kancaya bağlı: yükseleni düzelten bir kancadan sonra güneş
     # burcunu anlatmak, ilk cümlede verilen sözü tutmamak olurdu. Kancası

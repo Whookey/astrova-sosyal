@@ -50,6 +50,41 @@ def _sayi(deger) -> float:
         return 0.0
 
 
+# Süresi hiçbir yerden bulunamayan bir video için tutulma teriminin bölenini
+# neye koyacağımız. Ölçülen videoların uzunluğu 20–37 saniye arasında ve
+# ortası buraya denk geliyor. Uydurma bir bölen, evet — ama alternatifi
+# terimi sıfır bırakmak ve o **bilerek yanlış** bir cevap: tutulma terimi
+# skorun ağır kısmı, sıfır kalan video ne yaparsa yapsın sona düşüyor.
+# Yaklaşık bir cevap, kesin bir yanlıştan iyi; kesin cevap ise zaten
+# `_sure_bul` ile aranıyor ve genellikle bulunuyor.
+VARSAYILAN_SURE = 26.0
+
+
+def _sure_bul(kok: Path, tarih: str, medya: str) -> float:
+    """Yayımlanmış videonun süresini üretim klasöründen okur.
+
+    Süre normalde `kimlik.duration_s` alanında duruyor; ama kimlik katmanı
+    sonradan eklendi ve ondan önce yayımlanmış videoların kaydında yok.
+    Süresi olmayan kayıt tutulma terimini alamıyor, o terim de skorun ağırlıklı
+    kısmı — yani ölçüm, en çok izlenen videoyu sıralamanın ortasına
+    düşürebiliyordu.
+
+    Üretim klasöründeki `metadata.json` hem `gonderi_id` hem `sure_sn`
+    taşıyor; ikisi eşleştirilerek süre geri kazanılıyor. Klasör silinmişse
+    sıfır dönüyor ve çağıran taraf varsayılana düşüyor.
+    """
+    if not tarih or not medya:
+        return 0.0
+    for meta in sorted((kok / tarih).glob("reel-*/metadata.json")):
+        try:
+            veri = json.loads(meta.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if str(veri.get("gonderi_id") or "") == medya:
+            return _sayi(veri.get("sure_sn"))
+    return 0.0
+
+
 # ── GA4 dışa aktarımı ───────────────────────────────────────
 #
 # Instagram siteye ne olduğunu bilmiyor; GA4 biliyor ama okunması için servis
@@ -358,6 +393,13 @@ class PerformansDefteri:
                     "olcum_ani": datetime.now().isoformat(timespec="seconds"),
                 }
             )
+            # Kimlikte süre yoksa üretim klasöründen aranıyor: tutulma terimi
+            # onsuz hesaplanamıyor ve hesaplanamayan terim, kaydı sessizce
+            # sıralamanın sonuna atıyor.
+            if not _sayi(kimlik.get("duration_s")):
+                sure = _sure_bul(self.yol.parent, kayit.get("tarih", ""), medya)
+                if sure:
+                    satir["sure_sn"] = sure
             self.kayitlar[icerik_id] = satir
             ozet["olculen"] += 1
 
@@ -422,13 +464,16 @@ class PerformansDefteri:
             + _sayi(olculer.get("likes")) * 1
         ) / erisim
         # Ortalama izlenme süresi milisaniye geliyor; saniyeye çevrilip
-        # videonun kendi süresine oranlanıyor. Süre bilinmiyorsa katkısı yok:
-        # bilinmeyen bir bölene uydurma bir değer koymak, skoru sessizce
-        # bozardı.
-        sure = _sayi((kayit.get("kimlik") or {}).get("duration_s"))
+        # videonun kendi süresine oranlanıyor. Süre önce kimlikten, sonra
+        # ölçüm sırasında üretim klasöründen kurtarılan `sure_sn` alanından
+        # okunuyor; ikisi de yoksa `VARSAYILAN_SURE` kullanılıyor. Terimi
+        # sıfır bırakmak bir seçenek değil: bu terim skorun ağır kısmı ve
+        # sıfır kalan kayıt, gerçekte ne yaparsa yapsın sonuncu oluyor.
+        kimlik = kayit.get("kimlik") or {}
+        sure = _sayi(kimlik.get("duration_s")) or _sayi(kayit.get("sure_sn"))
         izlenme = _sayi(olculer.get("ig_reels_avg_watch_time")) / 1000.0
-        if sure > 0 and izlenme > 0:
-            puan += min(1.5, izlenme / sure) * 0.6
+        if izlenme > 0:
+            puan += min(1.5, izlenme / (sure or VARSAYILAN_SURE)) * 0.6
         return round(puan, 4)
 
     @staticmethod
