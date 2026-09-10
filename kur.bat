@@ -35,21 +35,42 @@ rem
 rem --kaydir gunun kacinci slotu oldugunu soyluyor (0, 1, 3). Hangi formatin
 rem uretilecegine gunun plani karar veriyor (sosyal/plan.py): uc slot uc ayri
 rem amac obeginden geliyor ve ayni gun ayni format iki kez paylasilmiyor.
-echo Gunluk gorevler kaydediliyor (10:00, 15:30, 21:00)...
+rem
+rem 15:30, 21:00 ve 23:45 gorevleri artik --telafi kullaniyor: kendi slotuna
+rem gecmeden once o saate kadar olan slotlardan hala paylasilmamis olanlari
+rem da tamamliyor. Sebebi yasanmis bir bosluk: bilgisayar 10:00'da kapaliysa
+rem sabah slotu hic uretilmiyordu ve gunu hic goren baska bir surec yoktu.
+rem 23:45'teki dorduncu gorev, akim saatindeki gorev de kacirilmissa son bir
+rem deneme - "gunde uc video kesinlikle atilsin" kurali boylece koda yaziliyor.
+echo Gunluk gorevler kaydediliyor (10:00, 15:30, 21:00, 23:45 telafi)...
 schtasks /Create /F /SC DAILY /ST 10:00 /TN "Astrova Instagram" ^
   /TR "\"%~dp0calistir.bat\"" >nul 2>nul
 set ilk=%errorlevel%
 
 schtasks /Create /F /SC DAILY /ST 15:30 /TN "Astrova Instagram Ogle" ^
-  /TR "\"%~dp0calistir.bat\" --kaydir 1" >nul 2>nul
+  /TR "\"%~dp0calistir.bat\" --telafi 2" >nul 2>nul
 set ikinci=%errorlevel%
 
 schtasks /Create /F /SC DAILY /ST 21:00 /TN "Astrova Instagram Aksam" ^
-  /TR "\"%~dp0calistir.bat\" --kaydir 3" >nul 2>nul
+  /TR "\"%~dp0calistir.bat\" --telafi 3" >nul 2>nul
 set ucuncu=%errorlevel%
 
-if %ilk%==0 if %ikinci%==0 if %ucuncu%==0 (
-  echo Gorevler kaydedildi. Her gun 10:00, 15:30 ve 21:00'de kendiliginden calisir.
+schtasks /Create /F /SC DAILY /ST 23:45 /TN "Astrova Instagram Telafi" ^
+  /TR "\"%~dp0calistir.bat\" --telafi 3" >nul 2>nul
+set dorduncu=%errorlevel%
+
+rem Bilgisayar o saatte uykuda ya da kapaliysa gorev sessizce kayboluyordu -
+rem ne uyanip calisiyordu ne de geri donulunce telafi ediliyordu. Ikisi de
+rem gorev Zamanlayici'nin kendi "Ayarlar" sekmesinde ve schtasks'in komut
+rem satirindan ayarlanamiyor; PowerShell'in ScheduledTasks modulu gerekiyor.
+echo Gorevlerin uyku/kapaliyken kacirilmamasi icin ayarlari guncelleniyor...
+powershell -NoProfile -Command ^
+  "$ayar = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -MultipleInstances IgnoreNew -DontStopOnIdleEnd; foreach ($ad in 'Astrova Instagram','Astrova Instagram Ogle','Astrova Instagram Aksam','Astrova Instagram Telafi') { try { Set-ScheduledTask -TaskName $ad -Settings $ayar -ErrorAction Stop | Out-Null } catch { Write-Host \"  uyari: $ad ayarlanamadi - $_\" } }"
+
+if %ilk%==0 if %ikinci%==0 if %ucuncu%==0 if %dorduncu%==0 (
+  echo Gorevler kaydedildi. Her gun 10:00, 15:30, 21:00 ve 23:45'te kendiliginden
+  echo calisir; bilgisayar o saatlerde uykudaysa uyandirip calistirir, kapaliysa
+  echo acilir acilmaz kacirilani yakalar.
 ) else (
   echo Gorev kaydedilemedi - bu pencereyi yonetici olarak calistir.
 )

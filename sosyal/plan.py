@@ -126,7 +126,21 @@ def gunun_plani(
 
     Planın diske yazılması, günün üç bağımsız çalıştırmasının aynı kararı
     görmesini sağlıyor. `yenile` yalnızca elle yeniden planlamak için.
+
+    **Yalnızca bugünün planı diske yazılıyor.** `--gun` ile başka bir tarih
+    (geçmiş ya da gelecek) denendiğinde bu fonksiyon hâlâ bir plan döndürüyor
+    ama onu kalıcı yapmıyor. Sebebi yaşanmış bir hata: 2026-09-01'de birkaç
+    gelecek tarih elle denenmiş (`--gun 2026-09-04` vb.) ve o anki (henüz
+    hiçbir ölçüm birikmemiş) performans defteriyle hesaplanan planlar
+    `reels/<tarih>/plan.json` dosyalarına yazılmış. O dosyalar "bugünün
+    planı" sanıldığı için günler sonra gerçekten geldiklerinde sistem onları
+    olduğu gibi okudu — beş gün boyunca her slot "hiç denenmemiş" diye
+    keşif moduna düştü, çünkü plan hâlâ 1 Eylül'deki boş deftere bakıyordu.
+    Üretilmiş videoların biriktirdiği gerçek ölçüm hiç devreye giremedi.
+    Bugün dışındaki bir tarih için plan yalnızca önizleme: her çağrıda
+    tazeden hesaplanıyor ve sonraki gerçek gün onu hiç görmüyor.
     """
+    bugun = date.today().isoformat()
     yol = plan_yolu(kok, tarih)
     if yol.exists() and not yenile:
         try:
@@ -232,11 +246,14 @@ def gunun_plani(
         )
         kullanilan.add(format_)
 
-    yol.parent.mkdir(parents=True, exist_ok=True)
-    yol.write_text(
-        json.dumps([asdict(s) for s in satirlar], ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    # Yalnızca bugünün planı kalıcı: bir önizleme ya da test çağrısı
+    # (`--gun 2026-09-20` gibi) gerçek günü önceden kilitlememeli.
+    if tarih == bugun:
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        yol.write_text(
+            json.dumps([asdict(s) for s in satirlar], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return satirlar
 
 

@@ -305,10 +305,14 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("elem-gerilim", GERILIM,
               "{a} ile {b} arasındaki gerginlik karakterden değil, elementten çıkıyor.",
               "Nasıl çıktığını göstereceğim.", _IKILI),
+        # Somutluk: diğer dört kancanın hepsi {a}/{b} taşıyor, bu ikisi
+        # taşımıyordu — bankadaki tek soyut kalıntıydı (§somutluk kuralı).
         Kanca("elem-sasirtan", SASIRTAN,
-              "On iki burç aslında dört gruba ayrılıyor: ateş, toprak, hava, su.",
-              "Farkın ilişkide nereye denk düştüğünü iki burç üzerinden göstereceğim.",
-              ()),
+              "{a} ve {b} iki ayrı burç ama aslında sadece dört element var: "
+              "ateş, toprak, hava, su.",
+              "{a} ile {b}'nin hangi elementten olduğunu ve farkın nereden "
+              "çıktığını göstereceğim.",
+              _IKILI),
         Kanca("elem-soru", SORU,
               "{a} ve {b} aynı şeyi istiyor da farklı mı söylüyor?",
               "İkisinin tanımını yan yana koyacağım.", _IKILI),
@@ -325,7 +329,7 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
               "İkisini de tek tek anlatacağım.", _IKILI),
         Kanca("dinamik-kacirma", KACIRMA,
               "Uyum puanına bakıp asıl bölümü kimse okumuyor.",
-              "O bölümü okuyacağım.", ()),
+              "{a} ve {b} örneğinde o bölümü okuyacağım.", _IKILI),
         Kanca("dinamik-sorun", SORUN,
               "İlişkide 'anlaşamıyoruz' dediğin şey çoğu zaman ayrı hızda olmak.",
               "{a} ve {b} örneğinde nasıl göründüğünü anlatacağım.", _IKILI),

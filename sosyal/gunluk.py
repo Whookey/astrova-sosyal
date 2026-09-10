@@ -441,6 +441,7 @@ def gunun_uclusu(
     gun: str | None = None,
     yayinla: bool = True,
     ayarlar: Ayarlar | None = None,
+    son_slot: int | None = None,
 ) -> list[dict]:
     """Günün üç Reels'ini üretir. Biri düşerse diğerleri devam eder.
 
@@ -448,6 +449,10 @@ def gunun_uclusu(
     öbeğinden ve üçü de farklı format. Bir slot düşerse plandaki yedek
     formatlar sırayla deneniyor — bir gün üç video yerine iki video çıkması,
     üçüncü slotu boş bırakmaktan iyi.
+
+    `son_slot` verilirse yalnızca o slota kadar (dâhil) denenir — akşam
+    görevinin henüz gelmemiş sabah slotunu telafi ederken öğleden sonranın
+    slotunu da erken paylaşmaması için (bkz. `--telafi`, `kur.bat`).
     """
     ayarlar = ayarlar or ayarlari_oku()
     hafiza = Hafiza(HAFIZA_YOLU)
@@ -458,6 +463,8 @@ def gunun_uclusu(
     plan = gunun_plani(
         REELS, tarih, veri, hafiza, defter, firsatlar=firsatlari_oku(FIRSAT_YOLU)
     )
+    if son_slot is not None:
+        plan = [satir for satir in plan if satir.slot <= son_slot]
     sonuclar: list[dict] = []
     kullanilan: set[str] = set()
 

@@ -2,6 +2,7 @@
 
     python calistir.py                 günün sıradaki slotunu üret ve yayınla
     python calistir.py --hepsi         günün üç Reels'ini birden üret
+    python calistir.py --telafi 2      bugün SLOT 2'ye kadar paylaşılmamışı tamamla
     python calistir.py --yayinlama     üret, yayınlama (klasöre yaz)
     python calistir.py --format yukselen
     python calistir.py --gun 2026-09-01
@@ -211,6 +212,17 @@ def main() -> int:
         default=0,
         help="Günün kaçıncı slotu (0, 1, 3 — günlük görevlerin kullandığı biçim)",
     )
+    ayrıstırıcı.add_argument(
+        "--telafi",
+        type=int,
+        metavar="SLOT",
+        help=(
+            "Bugünün planında SLOT'a kadar (dâhil) hâlâ paylaşılmamış her şeyi "
+            "üretip paylaşır; zaten paylaşılmış slotlara dokunmaz. Günün kendi "
+            "zamanı geçtiği için üretilememiş bir sabah slotunu öğleden sonra "
+            "ya da akşam yakalamak için (bkz. kur.bat)."
+        ),
+    )
     ayrıstırıcı.add_argument("--plan", action="store_true", help="Günün planını göster")
     ayrıstırıcı.add_argument(
         "--yeniden-planla", action="store_true", help="Planı baştan hesapla"
@@ -325,7 +337,7 @@ def main() -> int:
             defter.site_olculerini_al(SITE_OLCULERI_YOLU)
         return _raporu_yaz(defter)
 
-    if secenekler.hepsi:
+    if secenekler.hepsi or secenekler.telafi is not None:
         # Günün ilk işi ölçüm: plan dünkü videolardan öğrendikleriyle
         # kuruluyor ve ölçüm plandan sonra gelirse bir gün geç öğreniliyor.
         if ayarlar.instagram_hazir:
@@ -337,6 +349,7 @@ def main() -> int:
             gun=secenekler.gun,
             yayinla=not secenekler.yayinlama,
             ayarlar=ayarlar,
+            son_slot=secenekler.telafi,
         )
         print()
         basarili = 0
@@ -353,6 +366,18 @@ def main() -> int:
         # Üçünden en az biri çıktıysa gün başarılı sayılıyor: kalanın sebebi
         # klasöründeki log.jsonl dosyasında yazılı.
         return 0 if basarili else 1
+
+    # Günlük görevlerin asıl çalıştığı yol burası: 10:00, 15:30 ve 21:00
+    # görevlerinin üçü de buraya düşüyor ve hiçbiri `--hepsi` geçmiyor (bkz.
+    # kur.bat). Ölçüm güncellemesi önceden yalnızca `--hepsi`/`--performans`
+    # dalında vardı; gerçek günlük görevler onu hiç çağırmadığı için
+    # `reels/performans.json` üretimden kopuk kaldı ve `deney.sec` günlerce
+    # "hiç denenmemiş" diye keşif moduna düştü — ölçülmüş kazananlar
+    # hiç görülmedi. Artık her slot kendi ölçümünü de güncelliyor.
+    if ayarlar.instagram_hazir:
+        ozet, _ = olculeri_guncelle(ayarlar)
+        if ozet.get("olculen"):
+            print(f"· {ozet['olculen']} videonun ölçüsü güncellendi.")
 
     try:
         sonuc = uret(

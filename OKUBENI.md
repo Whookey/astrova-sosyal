@@ -9,6 +9,7 @@ farklı ve hangi sebebin işe yaradığı kaydediliyor.
 kur.bat                  tek seferlik kurulum (sanal ortam + günlük görevler)
 calistir.bat             günün sıradaki slotunu üret ve paylaş
 calistir.bat --hepsi     günün üç Reels'ini birden üret
+calistir.bat --telafi 2  slota kadar (dâhil) paylaşılmamışı tamamla
 calistir.bat --yayinlama üret, paylaşma (çıktıyı gör)
 calistir.bat --dogrula   anahtarlar çalışıyor mu, yayın izni var mı
 calistir.bat --plan      bugün ne üretilecek ve neden
@@ -21,8 +22,16 @@ testler.py               ağa çıkmadan çalışan denetimler
 ```
 
 Kurulumdan sonra elle bir şey yapılmıyor: Windows Görev Zamanlayıcı her gün
-**10:00, 15:30 ve 21:00**'de çalıştırıyor. Üç görev birbirinden bağımsız —
-biri düşerse diğer ikisi yine paylaşıyor.
+**10:00, 15:30, 21:00 ve 23:45**'te çalıştırıyor. Dördü birbirinden bağımsız —
+biri düşerse kalanlar yine paylaşıyor. 15:30'dan sonraki üç görev `--telafi`
+kullanıyor: kendi slotuna geçmeden önce o saate kadarki slotlardan hâlâ
+paylaşılmamış olanı da tamamlıyor — bilgisayar 10:00'da kapalıysa sabah slotu
+kaybolmuyor, öğleden sonra ya da akşam ikisi birden çıkıyor. 23:45'teki dördüncü
+görev son bir denemedir: günün hiçbir saati isabet etmediyse bile gün bitmeden
+bir şans daha var. Görevler ayrıca **uykudaki bilgisayarı uyandırıp çalışıyor**
+ve bilgisayar o saatte kapalıysa **açılır açılmaz kaçırılanı yakalıyor**
+(`kur.bat`'ın kaydettiği Görev Zamanlayıcı ayarları) — "günde üç video" artık
+bilgisayarın o üç dakikada açık olmasına bağlı değil.
 
 ## Günün planı
 
@@ -42,6 +51,16 @@ Plan üç şeye bakıyor:
   yazılıyor: *"kazanan: 'kacirma' 7 örnekte platform skoru 0.42"*.
 - **Tekrar** — son 6 günde işlenmiş konu, son 2 günde kullanılmış format ve
   son 3 haftada kullanılmış kanca eleniyor.
+
+**Yalnızca bugünün planı diske yazılıyor.** `--gun` ile başka bir tarih
+denenince (örn. `--plan --gun 2026-09-20`) plan yine hesaplanıyor ama
+kalıcı olmuyor — önizleme. Bunun sebebi yaşanmış bir hata: birkaç gelecek
+tarih elle denenmiş ve o anki (henüz ölçüm birikmemiş) performans
+defteriyle hesaplanan planlar gerçek günlerin dosyasına yazılmış. O
+tarihler geldiğinde sistem "bugünün planı" diye o dosyayı okudu ve beş gün
+boyunca her slot, hafta önce dondurulmuş bir karara göre "hiç denenmemiş"
+diye keşif moduna düştü — o günlere kadar biriken gerçek ölçüm plana hiç
+giremedi.
 
 `--kaydir` artık formatı değil **slotu** seçiyor (0 → 1. slot, 1 → 2., 3 →
 3.); ne üretileceğine plan karar veriyor. `--format` ile elle üretim planı hiç
@@ -204,7 +223,12 @@ yolun kendisinden söylüyor.
   kaydetme, paylaşma, yorum ve ortalama izlenme süresi resmi ölçüm ucundan
   çekiliyor (`GET /{media-id}/insights`) ve `reels/performans.json` dosyasına
   yazılıyor. Otuz günden eski videolar sorulmuyor, aynı gün ikinci kez
-  sorulmuyor.
+  sorulmuyor. **Günün her görevi bunu kendiliğinden yapıyor** — önceden
+  yalnızca `--hepsi` çağırıyordu ve günlük görevlerin hiçbiri `--hepsi`
+  geçmediği için defter günlerce güncellenmedi: plan "kazanan" diye bir şey
+  göremedi, her slot "hiç denenmemiş" diye keşif moduna düştü ve birikmiş
+  gerçek ölçüm hiç karara giremedi. Artık 10:00'dan başlayarak her görev
+  önce ölçümü güncelliyor, sonra üretiyor.
 - **Skor** — ham izlenme karşılaştırma için işe yaramıyor (hesap büyüdükçe her
   video daha çok izleniyor). Ölçülen şey erişime oranla ne yapıldığı;
   paylaşma ve kaydetme beğeniden ağır. Buna tutulma ekleniyor: ortalama
@@ -423,6 +447,10 @@ Sistem hiçbir aşamada sessizce durmuyor.
   gelindiğini, `hata.txt` sebebini yazıyor.
 - **Üç videodan biri düştüyse** → plandaki yedek formatlar sırayla deneniyor;
   o da olmazsa diğer ikisi yine paylaşıldı.
+- **Bir görevin saati hiç çalışmadıysa** (bilgisayar kapalı/uykuda) → bir
+  sonraki görev `--telafi` ile o slotu da yakalıyor; 23:45'teki görev son bir
+  deneme. Hiçbiri çalışmadıysa (bilgisayar o gün hiç açılmadıysa) gün
+  telafi edilmiyor — elle `calistir.bat --telafi 3` çalıştırılabilir.
 - **Ölçüm alınamıyorsa** → `--dogrula` izin eksikse söylüyor.
 
 ## Klasörler
