@@ -1463,11 +1463,59 @@ FORMAT_AMACLARI: dict[str, tuple[str, ...]] = {
     "iliski_dinamigi": (DONUSUM, ETKILESIM),
 }
 
+# Günlük plana girebilen formatlar.
+#
+# Dokuz formatın tamamı çalışır durumda ve `--format` ile elle hâlâ
+# üretilebiliyor. Plana girenler ise bu küme, ve küme ölçümle daraltıldı.
+#
+# 31 ölçülmüş videonun format başına medyan izlenmesi:
+#
+#     tek_burc               1982   (n=3)   ✓
+#     burc_uyumu             1940   (n=4)   ✓
+#     iliski_dinamigi        1594   (n=5)   ✓
+#     element_karsilastirma  1562   (n=3)   ✓
+#     mini_test              1201   (n=6)   ✓
+#     gunun_burclari         1011   (n=3)   ✓
+#     ----------------------------------------
+#     mit_vs_gercek           232   (n=4)   ✗
+#     yukselen                206   (n=2)   ✗
+#     dogum_haritasi          191   (n=1)   ✗
+#
+# Aradaki boşluk bir dalgalanma değil: üstteki altının en kötüsü, alttaki
+# üçün en iyisinin dört katı. İki küme hiç çakışmıyor.
+#
+# Ayrım formatın adında değil, konusunun kime ait olduğunda. Üstteki altı
+# format hep **birine** ait bir şey anlatıyor — bir burcun günü, bir çiftin
+# uyumu, iki elementin çarpışması. Alttaki üçü astrolojinin kendisini
+# anlatıyor: "yükselen nedir", "doğum haritası nedir", "şu inanış yanlış".
+# İzleyici kendini aramaya geliyor, ders dinlemeye değil. Aynı veride
+# kanca kategorisi hiçbir ayrım üretmedi — ayrımı üreten şey bu.
+#
+# Ürünün anlatılmasından vazgeçilmiyor, anlatıldığı yer değişiyor. Emekli
+# edilen üç format `/dogum-haritasi` ve `/yukselen-burc-hesaplama`
+# sayfalarına gönderiyordu ve ikisine birlikte medyan 200 izlenmeden trafik
+# taşıyorlardı. O iş artık izlenen formatların indiği sayfalarda duran
+# köprüye ait (`components/public/report-cta.tsx` — sitedeki her içerik
+# sayfası ücretsiz hesaplayıcıya bir adımda çıkıyor). 1982 izlenen bir
+# videonun indiği sayfadaki köprü, 191 izlenen bir videodan daha çok kişiye
+# ulaşıyor.
+#
+# Buraya bir format geri eklenecekse ölçüyle eklenmeli: elle `--format` ile
+# birkaç kez üretilip `--performans` defterine girdikten sonra.
+ROTASYON = (
+    "tek_burc",
+    "burc_uyumu",
+    "iliski_dinamigi",
+    "element_karsilastirma",
+    "mini_test",
+    "gunun_burclari",
+)
+
 # Günün üç paylaşımı bu sıradan seçiliyor (eski davranış; `--kaydir` ve
 # sitenin `format` alanı hâlâ buradan okunuyor). Günlük planlayıcı artık
 # `plan.py` içinde ve performansa bakıyor; bu liste geriye dönük uyum ve
 # elle üretim için duruyor.
-SIRA = ["gunun_burclari", "burc_uyumu", "yukselen", "tek_burc", "dogum_haritasi"]
+SIRA = ["gunun_burclari", "burc_uyumu", "tek_burc", "iliski_dinamigi", "element_karsilastirma"]
 
 
 def gunun_gonderisi(

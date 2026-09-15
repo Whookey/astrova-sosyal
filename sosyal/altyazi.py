@@ -53,6 +53,51 @@ BAGLAC = {
 # düştüklerinde anlamı taşımıyorlar.
 YALNIZ_KALMAZ = BAGLAC | {"bir", "bu", "şu", "o", "da", "de", "en", "çok", "her"}
 
+# Alan adı tek kelimedir; seslendirme onu ikiye ayırıyor.
+#
+# ElevenLabs kelime zamanlaması döndürürken "astro-va.com" iki parça olarak
+# geliyor: "astro-va." ve "com". Aşağısı bunu tek parçaya geri birleştiriyor
+# ve bunun iki ayrı sebebi var — biri görülmüş, biri görülmeyi bekliyordu:
+#
+#   · Bölme puanı noktayla biten her kelimeye "cümle sonu" diye +100 veriyor,
+#     yani öbek tam alan adının ortasından kesiliyordu:
+#
+#         "Kendi ikilinizin sayfası astro-va."
+#         "com adresinde duruyor."
+#
+#   · Kesilmese bile öbek metni kelimeleri boşlukla birleştiriyor, yani
+#     ekranda "astro-va. com" yazacaktı.
+#
+# Videonun en önemli tek satırı adres ve o satır her videoda var: bu, tek bir
+# videonun değil bütün hesabın görüntüsü. Birleştirme kaynakta yapılıyor ki
+# bölme, satıra sığdırma, çizim ve SRT'nin dördü de tek bir kelime görsün.
+UZANTILAR = {"com", "net", "org", "co", "tr", "app", "io"}
+
+
+def _alan_adlarini_birlestir(
+    kelimeler: list[tuple[str, float, float]],
+) -> list[tuple[str, float, float]]:
+    """Noktayla biten kelimeyi, ardından uzantı geliyorsa ona yapıştırır.
+
+    Süre de birleşiyor: yeni kelimenin başlangıcı ilkinin başlangıcı, bitişi
+    ikincisinin bitişi. Altyazı zamanlaması sese kilitli olduğu için bu şart
+    -- aksi hâlde adres, söylendiğinden önce ya da sonra ekranda kalırdı.
+    """
+    birlesik: list[tuple[str, float, float]] = []
+    atla = False
+    for i, (kelime, bas, bit) in enumerate(kelimeler):
+        if atla:
+            atla = False
+            continue
+        if i + 1 < len(kelimeler) and kelime.rstrip().endswith("."):
+            sonraki, _, sonraki_bit = kelimeler[i + 1]
+            if sonraki.strip(",.!?…:;").lower() in UZANTILAR:
+                birlesik.append((kelime.rstrip() + sonraki, bas, sonraki_bit))
+                atla = True
+                continue
+        birlesik.append((kelime, bas, bit))
+    return birlesik
+
 
 @dataclass
 class Bolum:
@@ -143,6 +188,7 @@ def bolumle(kelimeler: list[tuple[str, float, float]]) -> list[Bolum]:
     Cümle başına kelime sayısı yirmiyi geçmiyor, yani bütün ihtimalleri
     hesaplamak pahalı değil.
     """
+    kelimeler = _alan_adlarini_birlestir(kelimeler)
     if not kelimeler:
         return []
 

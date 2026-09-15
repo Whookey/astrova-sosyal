@@ -73,6 +73,68 @@ vurgu = metin.vurgu_noktalamasi("Bugün Akrep burcu öne çıkıyor", ["akrep"])
 kontrol("Vurgudan önce virgül var", "Bugün, Akrep" in vurgu, vurgu)
 kontrol("Vurgu etiket üretmiyor", "<" not in vurgu, vurgu)
 
+# Bağlaçtan sonra vurgu virgülü konmuyor.
+#
+# Yayımlanmış bir videonun altyazısında görülen hâli: "Balık ve, Kova
+# hakkında bakılan tek şey güneş burcu." Hata yazıda kalmıyor, aynı metin
+# seslendiriliyor ve virgül orada duraksama olarak okunuyor. En çok izlenen
+# üç format da cümlesinde iki burç adını "ve" ile bağlıyor.
+for _cumle, _kelimeler, _olmamali in (
+    ("Balık ve Kova hakkında bakılan tek şey güneş burcu.", ["Balık", "Kova"], "ve,"),
+    ("Koç ve Aslan çiftine herkes olmaz diyor.", ["Koç", "Aslan"], "ve,"),
+    ("Boğa ile Yay aynı şeyi ister.", ["Boğa", "Yay"], "ile,"),
+    ("Terazi ya da Akrep olabilir.", ["Terazi", "Akrep"], "da,"),
+):
+    _sonuc = metin.vurgu_noktalamasi(_cumle, _kelimeler)
+    kontrol(
+        f"Bağlaçtan sonra virgül yok: {_olmamali}",
+        _olmamali not in _sonuc,
+        _sonuc,
+    )
+
+# Bağlaç kuralı gerçek vurguyu kapatmıyor: virgül alması gereken yerde alıyor.
+_sayi = metin.vurgu_noktalamasi("İkizler burcunun bugünü 73 puanla başlıyor.", ["73"])
+kontrol("Bağlaç olmayan yerde vurgu virgülü duruyor", "bugünü, 73" in _sayi, _sayi)
+
+# Alan adı altyazıda ikiye bölünmüyor.
+#
+# Seslendirme "astro-va.com" kelimesini iki zamanlama parçası olarak
+# döndürüyor ("astro-va." + "com"). Bölme puanı noktayı cümle sonu saydığı
+# için öbek tam oradan kesiliyor ve çağrı sahnesi "…sayfası astro-va." /
+# "com adresinde duruyor." diye çıkıyordu. Adres her videonun son satırı.
+def _zamanlanmis(sozcukler: list[str], pay: float = 0.5):
+    return [(w, i * pay, i * pay + pay * 0.84) for i, w in enumerate(sozcukler)]
+
+
+_adres = altyazi.bolumle(
+    _zamanlanmis(
+        ["Kendi", "ikilinizin", "sayfası", "astro-va.", "com", "adresinde", "duruyor."]
+    )
+)
+_adres_metni = " ".join(b.metin for b in _adres)
+kontrol("Alan adı tek parça kalıyor", "astro-va.com" in _adres_metni, _adres_metni)
+kontrol(
+    "Alan adının ortasına boşluk girmiyor",
+    "astro-va. com" not in _adres_metni,
+    _adres_metni,
+)
+
+# Birleştirme gerçek cümle sonlarını bozmuyor.
+# Cümleler öbek tavanını (46 harf) birlikte aşacak kadar uzun olmali, yoksa
+# bölünmemesi doğru cevap olur ve test bir şey sınamaz.
+_iki = altyazi.bolumle(
+    _zamanlanmis(
+        ["Birinci", "cümlemiz", "burada", "tamamen", "bitti.",
+         "İkinci", "cümlemiz", "hemen", "ardından", "başladı."]
+    )
+)
+kontrol("Gerçek cümle sonu hâlâ bölünüyor", len(_iki) >= 2, str(len(_iki)))
+kontrol(
+    "Bölme noktası cümle sonunda",
+    any(b.metin.rstrip().endswith("bitti.") for b in _iki),
+    " | ".join(b.metin for b in _iki),
+)
+
 # Etiket kırıntısı temizligi. Gercekte yasanan sey: ElevenLabs metni
 # normallestirirken `<` isaretini dusuruyor ve geriye okunabilir bir kalinti
 # kaliyor — ses onu okuyor, altyazi da gosteriyordu.

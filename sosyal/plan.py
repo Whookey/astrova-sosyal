@@ -37,6 +37,7 @@ from .deney import amac_dengesi, sec
 from .hafiza import Hafiza
 from .icerik import (
     FORMAT_AMACLARI,
+    ROTASYON,
     URETICILER,
     Baglam,
     gun_sayisi,
@@ -171,6 +172,11 @@ def gunun_plani(
         for format_, format_amaclari in FORMAT_AMACLARI.items():
             if format_ in kullanilan or format_ not in URETICILER:
                 continue
+            # Ölçümle emekli edilmiş formatlar plana hiç girmiyor
+            # (gerekçe ve sayılar: icerik.ROTASYON). Elle üretim
+            # (`--format mit_vs_gercek`) bu süzgeci hiç görmüyor.
+            if format_ not in ROTASYON:
+                continue
             if not set(format_amaclari) & set(amaclar):
                 continue
             konu = _kurulabilir_mi(veri, format_, tarih)
@@ -187,9 +193,14 @@ def gunun_plani(
         if not havuz:
             # Öbek doldurulamadı: kalan bütün formatlar deneniyor. Bir slotun
             # boş kalması, biraz dengesiz bir günden kötü.
+            # Son çare de rotasyonun içinden: bir slotu doldurmak için
+            # emekli bir formata dönmek, o slotu 200 izlenmeye razı olmak
+            # demek. Rotasyondaki altı format bir günde tükenmiyor.
             havuz = [
-                f for f in URETICILER
-                if f not in kullanilan and _kurulabilir_mi(veri, f, tarih)
+                f for f in ROTASYON
+                if f in URETICILER
+                and f not in kullanilan
+                and _kurulabilir_mi(veri, f, tarih)
             ]
         if not havuz:
             continue

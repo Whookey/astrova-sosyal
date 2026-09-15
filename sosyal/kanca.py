@@ -142,6 +142,19 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("uyum-kisisel", KISISEL,
               "Biriniz {a} biriniz {b} ise bu video tam size.",
               "Puanınızı ve o puanın eksik bıraktığı şeyi göreceksiniz.", _IKILI),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        # Bu format artık neredeyse her gün ürün slotunu taşıyor, yani
+        # kancası en hızlı tükenen banka burası.
+        Kanca("uyum-merak", MERAK,
+              "{a} ve {b} için çıkan sayıyı görmeden önce bilmen gereken bir şey var.",
+              "{puan} sayısının neye baktığını söylüyorum.", ("a", "b", "puan")),
+        Kanca("uyum-sorun", SORUN,
+              "{a} ve {b} ilişkisinde tartışma hep aynı cümleyle bitiyorsa, puan bunu göstermiyor.",
+              "Puanın neyi ölçtüğünü ve neyi atladığını anlatacağım.", _IKILI),
+        Kanca("uyum-test", TEST,
+              "{a} ve {b} çiftine sen kaç puan verirdin?",
+              "Tablonun verdiği sayı {puan} — neye baktığını anlatacağım.",
+              ("a", "b", "puan")),
     ),
     "gunun_burclari": (
         # Adı geçen burç, anlatılan üç burcun ilki olmak zorunda; `icerik.py`
@@ -173,6 +186,21 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("gun-test", TEST,
               "Üç burç sayacağım; seninki çıkarsa videoyu kaydet.",
               "Üçü de bugünün yorumundan geliyor.", ()),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        # Bankadaki dokuz kancanın beşi soyuttu; aşağıdakiler {ad} taşıyor,
+        # yani taze somut havuzu büyüyor (§somutluk kuralı).
+        Kanca("gun-merak-ad", MERAK,
+              "{ad} burcunun bugünü {mod} ile başlıyor.",
+              "Önce {ad} burcunu, sonra iki burcu daha okuyacağım.", ("ad", "mod")),
+        Kanca("gun-sorun-ad", SORUN,
+              "{ad} burcuysan bugün bir şey ters gittiyse sebebi bugünün temasında.",
+              "Temayı söyleyeceğim, sonra iki burç daha.", _TEK),
+        Kanca("gun-test-ad", TEST,
+              "{ad} burcuysan bugünkü modun {mod} mu?",
+              "Bugünün yorumunu okuyup karşılaştıracağım.", ("ad", "mod")),
+        Kanca("gun-celiski-ad", CELISKI,
+              "{ad} burcunun bugünü, dün söylenenin tam tersi.",
+              "Üç burcun bugününü sırayla okuyacağım, ilki {ad}.", _TEK),
     ),
     "tek_burc": (
         Kanca("tek-kisisel", KISISEL,
@@ -193,6 +221,22 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("tek-sasirtan", SASIRTAN,
               "{ad} burcunun bugünkü modu {mod} ve bunun bir sebebi var.",
               "Sebebini bugünün yorumu söylüyor.", ("ad", "mod")),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        # Altı format haftanın tamamını taşıyor; 21 günlük tekrar yasağı
+        # altında altı kanca bir haftada tükeniyor ve seçim "eski somut"a
+        # düşüyordu. Hepsi {ad} taşıyor (§somutluk kuralı).
+        Kanca("tek-merak", MERAK,
+              "{ad} burcunun bugünü tek kelimeyle özetleniyor: {mod}.",
+              "O kelimenin bugün ne anlama geldiğini açacağım.", ("ad", "mod")),
+        Kanca("tek-karsilastirma", KARSILASTIRMA,
+              "{ad} burcunun bugünü dünden tek bir şeyle ayrılıyor.",
+              "O şeyin ne olduğunu bugünün yorumundan okuyacağım.", _TEK),
+        Kanca("tek-test", TEST,
+              "{ad} burcuysan bugünün yorumundaki bir cümle sana fazla tanıdık gelecek.",
+              "O cümleyi olduğu gibi okuyacağım.", _TEK),
+        Kanca("tek-gerilim", GERILIM,
+              "{ad} burcunun bugün en çok zorlanacağı konu belli.",
+              "O konunun ne olduğunu bugünün yorumu söylüyor.", _TEK),
     ),
     "yukselen": (
         # Somut kancalar başta: §ölçüm, kancada burç adı geçmeyen yükselen
@@ -297,6 +341,19 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("test-kacirma", KACIRMA,
               "{ad} burcunu tanımlayan üç madde var ve çoğu kişi ikisini biliyor.",
               "Üçünü de sayacağım.", _TEK),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        Kanca("test-sorun", SORUN,
+              "{ad} burcu olduğunu söylediğin anda insanlar hep aynı şeyi varsayıyor.",
+              "Gerçekte hangi üç şeyin doğru olduğunu sayacağım.", _TEK),
+        Kanca("test-sasirtan", SASIRTAN,
+              "{ad} burcunu anlatan üç madde var ve üçüncüsü çoğu kişiyi şaşırtıyor.",
+              "Üçünü de sırayla sayacağım.", _TEK),
+        Kanca("test-karsilastirma", KARSILASTIRMA,
+              "{ad} burcunun tanımı ile kendini görme biçimin aynı mı?",
+              "Üç maddeyi sayacağım, sen karşılaştır.", _TEK),
+        Kanca("test-merak", MERAK,
+              "{ad} burcunu üç maddede anlatacağım.",
+              "Kaçının sende tuttuğunu sayarak izleyebilirsin.", _TEK),
     ),
     "element_karsilastirma": (
         Kanca("elem-karsilastirma", KARSILASTIRMA,
@@ -319,6 +376,20 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("elem-kisisel", KISISEL,
               "Burcun {a} ama kendini {b} gibi görüyorsan, bakman gereken şey element.",
               "İkisinin ne istediğini yan yana koyacağım.", _IKILI),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        Kanca("elem-sorun", SORUN,
+              "{a} ve {b} aynı şeyi isteyip farklı hızda istediği için tartışıyor.",
+              "İkisinin hızını yan yana koyacağım.", _IKILI),
+        Kanca("elem-merak", MERAK,
+              "{a} {element}, {b} {element_b} — fark tam olarak burada başlıyor.",
+              "Farkın günlük hayatta nasıl göründüğünü göstereceğim.",
+              ("a", "b", "element", "element_b")),
+        Kanca("elem-celiski", CELISKI,
+              "{a} ile {b} uyumsuz sayılıyor; oysa ikisi de aynı şeyin peşinde.",
+              "Neyin peşinde olduklarını söyleyeceğim.", _IKILI),
+        Kanca("elem-kacirma", KACIRMA,
+              "{a} ve {b} arasındaki farkı burçta arayanlar elementi atlıyor.",
+              "Elementin ne dediğini göstereceğim.", _IKILI),
     ),
     "iliski_dinamigi": (
         Kanca("dinamik-gerilim", GERILIM,
@@ -336,6 +407,19 @@ BANKA: dict[str, tuple[Kanca, ...]] = {
         Kanca("dinamik-karsilastirma", KARSILASTIRMA,
               "{a} güven ister, {b} heyecan ister.",
               "İkisinin aynı ilişkide nasıl buluştuğunu göstereceğim.", _IKILI),
+        # ── Rotasyon daraldıktan sonra eklenenler ─────────────────────
+        Kanca("dinamik-merak", MERAK,
+              "{a} ve {b} ilişkisinde kimsenin konuşmadığı bir dinamik var.",
+              "Onu tek tek anlatacağım.", _IKILI),
+        Kanca("dinamik-celiski", CELISKI,
+              "{a} ve {b} için yüksek puan çıkıyor ama ilişki zorlanıyorsa sebebi puan değil.",
+              "Asıl sebebi ilişki analizinden okuyacağım.", _IKILI),
+        Kanca("dinamik-kisisel", KISISEL,
+              "Biriniz {a} biriniz {b} ise şu cümle tanıdık gelecek.",
+              "Cümlenin sebebini anlatacağım.", _IKILI),
+        Kanca("dinamik-sasirtan", SASIRTAN,
+              "{a} ve {b} arasındaki asıl fark güneş burcunda değil.",
+              "Nerede olduğunu göstereceğim.", _IKILI),
     ),
 }
 

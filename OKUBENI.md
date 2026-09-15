@@ -68,19 +68,50 @@ okumuyor.
 
 ## Ne üretiyor
 
-Dokuz format, her biri kendi amacı ve kendi hedef sayfasıyla:
+**Altı format plana giriyor** (`icerik.ROTASYON`), her biri kendi amacı ve
+kendi hedef sayfasıyla:
 
-| Format | Ne yapıyor | Nereye gönderiyor | Amaç |
-|---|---|---|---|
-| `gunun_burclari` | Üç burcun bugünü, her biri kendi sembolüyle | `/horoscope` | erişim |
-| `tek_burc` | Günün burcuna odaklanan tek konu | ilgili burç sayfası | erişim |
-| `burc_uyumu` | İki burç, bir puan, puanın neyi ölçmediği | çiftin uyum sayfası | etkileşim |
-| `iliski_dinamigi` | Puan değil, ilişkinin içindeki tek bir dinamik | `/iliski-raporu` | dönüşüm |
-| `element_karsilastirma` | İki burç, iki element, aynı şeyi farklı hızda istemek | çiftin uyum sayfası | paylaşım |
-| `mini_test` | Üç madde, izleyici sayıyor | `/yukselen-burc-hesaplama` | etkileşim |
-| `mit_vs_gercek` | Yaygın inanış ve sitenin düzelttiği hâli | mite göre değişiyor | kaydetme |
-| `yukselen` | "Güneş burcun sana uymuyorsa sorun sende değil" | `/yukselen-burc-hesaplama` | trafik |
-| `dogum_haritasi` | Haritanın güneş burcundan ibaret olmadığı | `/dogum-haritasi` | dönüşüm |
+| Format | Ne yapıyor | Nereye gönderiyor | Amaç | Medyan izlenme |
+|---|---|---|---|---|
+| `tek_burc` | Günün burcuna odaklanan tek konu | ilgili burç sayfası | erişim | 1982 |
+| `burc_uyumu` | İki burç, bir puan, puanın neyi ölçmediği | çiftin uyum sayfası | etkileşim | 1940 |
+| `iliski_dinamigi` | Puan değil, ilişkinin içindeki tek bir dinamik | `/iliski-raporu` | dönüşüm | 1594 |
+| `element_karsilastirma` | İki burç, iki element, aynı şeyi farklı hızda istemek | çiftin uyum sayfası | paylaşım | 1562 |
+| `mini_test` | Üç madde, izleyici sayıyor | `/yukselen-burc-hesaplama` | etkileşim | 1201 |
+| `gunun_burclari` | Üç burcun bugünü, her biri kendi sembolüyle | `/horoscope` | erişim | 1011 |
+
+### Emekli edilen üç format
+
+Kodları duruyor ve `--format` ile elle hâlâ üretilebiliyorlar; plana
+girmiyorlar.
+
+| Format | Nereye gönderiyordu | Medyan izlenme |
+|---|---|---|
+| `mit_vs_gercek` | mite göre değişiyor | 232 |
+| `yukselen` | `/yukselen-burc-hesaplama` | 206 |
+| `dogum_haritasi` | `/dogum-haritasi` | 191 |
+
+31 ölçülmüş video üzerinde iki küme hiç çakışmıyor: kalanların en kötüsü,
+emekli edilenlerin en iyisinin dört katı. Ayrım formatın adında değil,
+konusunun **kime ait olduğunda**: kalan altısı hep birine ait bir şey
+anlatıyor (bir burcun günü, bir çiftin uyumu), emekli üçü astrolojinin
+kendisini anlatıyor ("yükselen nedir", "doğum haritası nedir"). İzleyici
+kendini aramaya geliyor, ders dinlemeye değil.
+
+Aynı ayrım kanca bankasında da görünüyor: kalan altı formatın kancalarının
+neredeyse tamamı somut (cümlesinde bir burç adı geçiyor), emekli üçünün
+çoğu soyut — `mit_vs_gercek` yedi kancasının yalnızca ikisi somut.
+
+**Ürünün anlatılmasından vazgeçilmedi, anlatıldığı yer değişti.** Emekli üç
+format ücretsiz hesaplayıcı sayfalarına trafik taşıyordu ve medyan 200
+izlenmeyle taşıyordu. O iş artık izlenen formatların indiği sayfalarda
+duruyor: sitedeki her içerik sayfasının ilk ekranında ücretsiz hesaplayıcıya
+çıkan tek bir düğme var (`components/public/hizli-baslangic.tsx`). 1982
+izlenen bir videonun indiği sayfadaki düğme, 191 izlenen bir videodan daha
+çok kişiye görünüyor.
+
+Buraya bir format geri eklenecekse ölçüyle eklenmeli: `--format` ile birkaç
+kez üretilip `--performans` defterine girdikten sonra.
 
 Videolar 22-38 saniye. Uzunluk sabit değil: plan "kısa / orta / uzun"
 kademelerinden birini seçiyor ve hangisinin daha iyi tuttuğu ölçülüyor.

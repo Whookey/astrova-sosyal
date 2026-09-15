@@ -254,6 +254,27 @@ def duraklama_ekle(metin: str, en_fazla: int = EN_FAZLA_ES) -> str:
     return " ".join(parcalar)
 
 
+# Kendisinden sonra virgül konulamayan kelimeler.
+#
+# Vurgu virgülü bir önceki kelimenin sonuna yazılıyor ve o kelime bir bağlaçsa
+# ortaya Türkçede olmayan bir noktalama çıkıyor. Gerçekten yayımlanmış bir
+# videonun altyazısında görülen hâli:
+#
+#     "Balık ve, Kova hakkında bakılan tek şey güneş burcu."
+#
+# Hata yalnızca yazıda kalmıyor: aynı metin seslendirmeye gidiyor ve virgül
+# orada da duraksama olarak okunuyor -- "Balık ve ... Kova". İki burç adını
+# bağlayan "ve" ikisini tek bir öbek yapıyor; araya duraksama koymak öbeği
+# ortasından kesiyor.
+#
+# En çok izlenen formatların tamamı (burç uyumu, element karşılaştırma, ilişki
+# dinamiği) cümlesinde iki burç adını "ve" ile bağlıyor, yani bu hata en çok
+# izlenen videolarda görünüyordu.
+_VIRGUL_ALMAYAN = frozenset(
+    {"ve", "ile", "veya", "ya", "da", "de", "hem", "ne", "yahut", "ila"}
+)
+
+
 def vurgu_noktalamasi(metin: str, kelimeler: list[str]) -> str:
     """Vurgulanacak kelimeden önce çok kısa bir duraksama açar.
 
@@ -262,6 +283,9 @@ def vurgu_noktalamasi(metin: str, kelimeler: list[str]) -> str:
     videonun tuttuğu yer o kelime.
 
     En fazla iki tane: her vurgulanan cümle, hiçbiri vurgulanmamış demek.
+
+    Bir önceki kelime bağlaçsa vurgu atlanıyor (bkz. `_VIRGUL_ALMAYAN`):
+    "Koç ve, Aslan" hem yanlış yazım hem yanlış okuma.
     """
     if not kelimeler:
         return metin
@@ -275,6 +299,7 @@ def vurgu_noktalamasi(metin: str, kelimeler: list[str]) -> str:
             and kullanildi < 2
             and cikti
             and not cikti[-1].endswith((",", ".", "…", "?", "!", ":"))
+            and kucult(cikti[-1].strip(",.!?…:;")) not in _VIRGUL_ALMAYAN
         ):
             cikti[-1] = cikti[-1] + ","
             kullanildi += 1
